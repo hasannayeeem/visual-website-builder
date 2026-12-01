@@ -31,10 +31,16 @@ This list is canonical. **Adding, removing or replacing any package requires hum
 | Dev: E2E/a11y | `@playwright/test`, `@axe-core/playwright` |
 
 - **Explicitly not approved** without discussion: immer, nanoid/uuid (use `crypto.randomUUID`), lodash, CSS frameworks, state/DOM sanitizer libraries, any LLM SDK.
-- **Tooling:** Node.js ≥ 20 LTS and npm (the lockfile is committed).
+- **Tooling:** Node.js 24 LTS (`.nvmrc`; `engines.node >= 24.15.0`) and npm (the lockfile is committed). Versions are pinned exactly in `package.json`.
+- **Version constraints found in P1** (details in learning log ADR-011):
+  - `typescript` stays on 6.0.x, because `typescript-eslint` (used by `eslint-config-next`) requires TypeScript < 6.1.
+  - `eslint` stays on 9.x, because the React, import and jsx-a11y plugins in `eslint-config-next` declare support only up to ESLint 9.
+  - `@playwright/test` is pinned to 1.57.0, the newest release with browser builds for macOS 13. Upgrade it when the development machine's OS is upgraded.
+- **Required peer dependencies** installed automatically by npm: `vite` (for `vitest` and `@vitejs/plugin-react`) and `@testing-library/dom` (for the Testing Library packages). They are not listed in `package.json` and must not be imported directly.
+- **Next.js 16 APIs** differ from older versions. Before using an unfamiliar Next.js API, read the matching guide in `node_modules/next/dist/docs/`. `next.config.ts` sets `agentRules: false` so that `next dev` never edits this file.
 
 ## 4. Commands
-These are created in P1. Until then they do not exist.
+Created in P1. Use Node 24 (`nvm use`) before running them.
 
 | Command | Purpose |
 |---|---|
@@ -45,8 +51,10 @@ These are created in P1. Until then they do not exist.
 | `npm run format` / `npm run format:check` | Prettier write / check |
 | `npm run test` | Vitest (unit + component) |
 | `npm run test:coverage` | Vitest with v8 coverage and enforced thresholds (NFR-7) |
-| `npm run e2e` | Playwright, all three browsers, against a production build |
-| `npm run verify` | `format:check` → `lint` → `typecheck` → `test:coverage` → `build` → `e2e` |
+| `npm run e2e` | Playwright, all three browsers, against a production build (builds first) |
+| `npm run verify` | `format:check` → `lint` → `typecheck` → `test:coverage` → `build` → `e2e` (`PW_SKIP_BUILD=1` reuses the build) |
+
+Prettier formats code and config only. Markdown is excluded so that hand-written tables in the docs stay readable.
 
 ## 5. Repository layout
 Full layout and rationale: SPEC §2. Summary:
@@ -89,6 +97,7 @@ docs/           PRD, SPEC, learning log
 8. **No secrets client-side:** no API keys in client code, `NEXT_PUBLIC_*` variables or browser storage. Any future LLM integration is server-side only (SPEC §12.4).
 9. **No network in core flows** (NFR-11).
 10. **No speculative abstractions:** build what PLAN's current phase requires; extension points are only those named in SPEC §15.
+11. **`src/app` stays thin:** route and layout files contain only framework wiring (metadata, providers, composing features). They are excluded from unit coverage on that condition (SPEC §14.2), so any logic belongs in a tested layer.
 
 ## 8. Human approval checkpoints
 Stop, summarize and wait for explicit human approval **before**:

@@ -625,6 +625,8 @@ The preferred design, when approved:
 - **Test IDs:** `data-testid="<area>-<element>[-<qualifier>]"`, e.g. `library-item-heading`, `toolbar-undo`, `canvas-node`, `inspector-issue`. Canvas nodes also carry `data-node-id` and `data-node-type`. Prefer role- and label-based queries; use test IDs only where roles are ambiguous.
 - **Drag in E2E:** reorder tests cover move buttons and keyboard drag in all browsers, plus at least one pointer drag using stepped `mouse.move`.
 - **Coverage:** Vitest v8 with thresholds from NFR-7, configured in P1 and enforced in CI from P2 onwards.
+  - Coverage scope: `src/**`, excluding tests, fixtures, type declarations and `src/app/**`. The `src/app` exclusion holds **only while** those files are thin framework wiring covered by E2E tests (AGENTS.md §7.11; PLAN risk R3). Business logic must stay in the tested layers.
+  - Lint also bans browser globals (`window`, `document`, `localStorage`, `fetch`, `crypto`, …) and `Date.now` in `src/core/**`, which enforces the injected-dependency rule (AGENTS.md §6).
 - **Evidence:** NFR measurement results are pasted into PLAN.md's evidence tables, with the date, commit (once commits exist), environment and raw numbers.
 
 ---

@@ -1,0 +1,13 @@
+node_modules
+.next
+out
+build
+coverage
+playwright-report
+test-results
+blob-report
+next-env.d.ts
+package-lock.json
+.claude
+# Hand-authored documentation: keep tables readable as raw text and avoid cosmetic churn.
+*.md

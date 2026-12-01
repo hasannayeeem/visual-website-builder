@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Current phase | **P0 — Documentation (awaiting human review)** |
-| Last updated | 2026-12-01 |
+| Current phase | **P1 — Project scaffold and tooling (awaiting human review)** |
+| Last updated | 2026-12-02 |
 | Requirements / design | [PRD](./docs/PRD.md) · [SPEC](./docs/SPEC.md) · rules in [AGENTS.md](./AGENTS.md) |
 
 **Rules for this plan:**
@@ -18,8 +18,8 @@
 
 | Phase | Title | Depends on | Status |
 |---|---|---|---|
-| P0 | Documentation | — | ✅ Done (awaiting review) |
-| P1 | Project scaffold and tooling | P0 | ⬜ Not started |
+| P0 | Documentation | — | ✅ Done (approved 2026-12-02) |
+| P1 | Project scaffold and tooling | P0 | 🟦 Awaiting review |
 | P2 | Core model and component registry | P1 | ⬜ Not started |
 | P3 | Store and undo/redo history | P2 | ⬜ Not started |
 | P4 | Persistence, validation pipeline, JSON import/export | P2, P3 | ⬜ Not started |
@@ -100,21 +100,26 @@ Status legend: ⬜ Not started · 🟨 In progress · 🟦 Awaiting review · �
 **Delivers:** NFR-10 (boundary lint), NFR-12, and the tooling for NFR-6 and NFR-7. **SPEC:** §2, §14.
 
 **Tasks**
-- [ ] Decide the scaffolding method at phase start. Options:
-  - `create-next-app` (TypeScript, App Router, `src/`, ESLint, **no Tailwind**) into a temp directory and move it in, because the repo already contains docs
-  - manual setup
-- [ ] Install **exactly** the AGENTS.md §3 list and commit the lockfile only when approved.
-- [ ] `tsconfig`: `strict`, `noUncheckedIndexedAccess`, path alias `@/*`.
-- [ ] ESLint (`eslint-config-next` + `eslint-config-prettier`) with the `no-restricted-imports` layer rules from SPEC §2.2. Show that a deliberate `react` import inside `src/core/` fails lint, then revert it.
-- [ ] Prettier config (AGENTS.md §6).
-- [ ] Vitest config:
-  - node environment for `core/` and `state/`, jsdom for `features/`
-  - `@vitejs/plugin-react`, jest-dom setup
-  - v8 coverage with the NFR-7 thresholds configured
-- [ ] Playwright config: chromium, firefox and webkit projects; `webServer` = `npm run build && npm run start`.
-- [ ] `app/layout.tsx` with `AntdRegistry`, and a placeholder editor shell page (`'use client'`).
-- [ ] npm scripts from AGENTS.md §4, including `verify`.
-- [ ] Smoke tests: one Vitest unit test, one component test, and one Playwright test (shell renders) per browser.
+- [x] Scaffolding method (human decision): `create-next-app@16.4.6` (`--ts --eslint --app --src-dir --no-tailwind --skip-install --disable-git --no-react-compiler`) into a scratch directory. Only `tsconfig.json`, `eslint.config.mjs`, `next.config.ts`, `.gitignore` and `favicon.ico` were copied in, with no-overwrite copies. The scaffold's own `AGENTS.md`, README, sample SVGs, CSS module and Google-Fonts layout were discarded.
+- [x] Install **exactly** the AGENTS.md §3 list with exact version pins. The lockfile is created but not committed (no commits in P1).
+- [x] `tsconfig`: `strict`, `noUncheckedIndexedAccess`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, target ES2022, path alias `@/*`.
+- [x] ESLint (`eslint-config-next` + `eslint-config-prettier`) with `no-restricted-imports` layer rules for core, state, platform, features and app (SPEC §2.2).
+  - In `core/`, browser globals and `Date.now` are also banned.
+  - Project-wide: `react/no-danger`, `no-explicit-any` and `consistent-type-imports` are errors.
+  - Violations were demonstrated and reverted (see evidence).
+- [x] Prettier config: `singleQuote`, `printWidth: 100`. Markdown is excluded (ADR-011).
+- [x] Vitest config:
+  - project `node` for `src/core` and `src/state`; project `dom` (jsdom) for `src/features` and `src/platform`
+  - `@vitejs/plugin-react`; jest-dom and `matchMedia` setup
+  - v8 coverage with the NFR-7 thresholds (global 75% lines; `src/core/**` 90% lines and 85% branches)
+- [x] Playwright config: chromium, firefox and webkit projects. `webServer` runs `npm run build && npm run start`, or start only when `PW_SKIP_BUILD=1` is set (used by `verify`).
+- [x] `app/layout.tsx` with `AntdRegistry`; `app/page.tsx` renders the `'use client'` placeholder `features/editor/EditorShell`.
+- [x] npm scripts from AGENTS.md §4, including `verify`; `.nvmrc` (24); `engines.node`.
+- [x] Smoke tests:
+  - `src/core/result.test.ts` (unit, for the `Result` helper required by AGENTS.md §6)
+  - `src/features/editor/EditorShell.test.tsx` (component)
+  - `tests/e2e/smoke.spec.ts` (E2E in 3 browsers)
+- [x] `next.config.ts`: `agentRules: false`, so `next dev` cannot rewrite AGENTS.md. Template flags `cacheComponents` and `partialPrefetching` removed; this single-route client editor doesn't use them.
 
 **Acceptance criteria**
 - `npm run verify` passes on a clean checkout.
@@ -123,7 +128,43 @@ Status legend: ⬜ Not started · 🟨 In progress · 🟦 Awaiting review · �
 
 **Verification:** `npm run verify`; `npm ls --depth=0`
 
-**Evidence:** _not run_
+**Evidence** (2026-12-02; macOS 13.5 arm64; Node 24.22.3 via nvm)
+| Check | Command | Result |
+|---|---|---|
+| Full pipeline | `npm run verify` | ✅ exit 0: format:check, lint, typecheck, test:coverage, build and e2e all passed |
+| Formatting | `npm run format:check` | ✅ "All matched files use Prettier code style!" |
+| Lint (NFR-12) | `npm run lint` (`--max-warnings=0`) | ✅ 0 errors, 0 warnings |
+| Types (NFR-12) | `npm run typecheck` (`next typegen && tsc --noEmit`) | ✅ 0 errors |
+| Unit + component | `npm run test:coverage` | ✅ 2 files, 4 tests passed (projects `node` and `dom`) |
+| Coverage (NFR-7 config) | same | ✅ 100% statements, lines and functions (11 statements, 7 lines). Scaffold only; not evidence for NFR-7 itself. |
+| Threshold enforcement | temporary untested `src/core/__coverage_probe.ts` | ✅ the run failed (exit 1) with "lines 70% < global 75%" and "src/core/** lines 57.14% < 90%, branches 0% < 85%". Exit 0 after removing it. |
+| Boundary lint (NFR-10) | temporary violation files in core, state, platform and app | ✅ 9 errors (exit 1): react/antd/features imports, `window` and `Date.now` in core; `zustand` (non-vanilla), `@/platform` and react in state; react in platform; `@/core` in app. Lint was clean after removing the files. |
+| Production build | `npm run build` | ✅ Next.js 16.4.6 (Turbopack); `/` prerendered as static |
+| E2E (NFR-6 setup) | `npm run e2e` (standalone, builds first) and inside `verify` | ✅ 3/3 passed: chromium 143.0, firefox 144.0, webkit build 2140 (frozen for macOS 13) |
+| AGENTS.md protection | `next dev`, then compare SHA | ✅ hash unchanged (`97fa3853ec61`) after a dev server served `/` with HTTP 200 |
+| Dependency tree | `npm ls --depth=0` | ✅ 28 direct packages = exactly the AGENTS.md §3 list. Required peers `vite@8.4.0` and `@testing-library/dom@10.4.2` were auto-installed transitively. |
+| Audit | `npm install` | ✅ "found 0 vulnerabilities" |
+| Clean checkout | Copied only committable files (`git ls-files -co --exclude-standard`, 27 files) into a scratch directory, then `npm ci` and `npm run verify` | ✅ exit 0: 513 packages added, 0 vulnerabilities; format, lint, typecheck, 4 tests, build, and 3/3 E2E passed |
+| Direct deps = approved list | Script comparing `package.json` with the AGENTS.md §3 table | ✅ 28 installed, 28 approved, 0 extra, 0 missing |
+| No leftover verification files | `find` for `__boundary_violation*`, `__coverage_probe*` | ✅ none |
+| Generated artifacts ignored | `git status --ignored` | ✅ `.next/`, `coverage/`, `playwright-report/`, `test-results/`, `node_modules/`, `next-env.d.ts`, `tsconfig.tsbuildinfo` and `.claude/settings.local.json` are all ignored |
+
+**Acceptance criteria → evidence**
+| Criterion | Evidence |
+|---|---|
+| `npm run verify` passes on a clean checkout | "Clean checkout" row ✅ |
+| The boundary lint rule is demonstrated (the violation fails, the revert passes) | "Boundary lint" row ✅ |
+| No dependency outside AGENTS.md §3 | "Direct deps = approved list" and "Dependency tree" rows ✅ |
+
+**Failures encountered and resolutions**
+| Issue | Resolution |
+|---|---|
+| System Node v20.6.1 is below the engine requirements of Next 16 (≥ 20.9), Vitest 5 (≥ 22.12), jsdom 31 (≥ 22.22), jest-dom 8 (≥ 22) and ESLint 9.39 (≥ 20.9) | Used the existing nvm Node 24.22.3 LTS for this project only (`.nvmrc`). The global default is unchanged. |
+| `typescript@7.0.2` (latest) is incompatible with `typescript-eslint` (< 6.1) | Pinned `typescript@6.0.3` |
+| `eslint@10` (latest) is outside the peer ranges of the `eslint-config-next` plugins | Pinned `eslint@9.39.5`. npm reports 9.x as no longer supported, which is a known risk (ADR-011). |
+| `@playwright/test@1.65.1` (latest): "Playwright does not support chromium/firefox/webkit on mac13-arm64" | Checked older `playwright-core` packages. 1.57.0 is the newest with builds for all three browsers on mac13-arm64; pinned it. |
+| The scaffold's `create-next-app` writes its own `AGENTS.md`, and `next dev` injects a managed block into AGENTS.md | Discarded the scaffold's file; set `agentRules: false`; verified the hash is unchanged |
+| npm 11 skipped the `fsevents` install script (approval-gated install scripts) | No action. `fsevents` is an optional macOS file-watch accelerator, and dev, build and tests work without it. |
 
 **Review checkpoint:** a human approves the scaffold and dependency tree. Commit only with explicit approval.
 
@@ -409,8 +450,8 @@ Fill this in at the end of each phase. Leave a cell empty rather than estimating
 
 | Phase | Est. time | Actual time | Plan/spec iterations | Human corrections | Defects caught (tests / review) | Rework | AI share (qual.) | Notes |
 |---|---|---|---|---|---|---|---|---|
-| P0 | — | _human to fill_ | 3 plan revisions | 8 architectural corrections + 3 scope directives | 0 / 0 (no code) | none | AI drafted all docs; human set scope and corrections | See learning-log §4 |
-| P1 | | | | | | | | |
+| P0 | | | 3 plan revisions | 8 architectural corrections + 3 scope directives | 0 / 0 (no code) | none | AI drafted all docs; human set scope and corrections | Time not measured. See learning-log §4. |
+| P1 | | | 0 | 0 (4 decisions given up front) | 6 environment/version incompatibilities caught by engine/peer checks and the Playwright installer | 1 reinstall (Playwright 1.65.1 → 1.57.0) | AI did all setup and verification; human set the decisions | Time not measured. See learning-log §4. |
 | P2 | | | | | | | | |
 | P3 | | | | | | | | |
 | P4 | | | | | | | | |
@@ -425,6 +466,16 @@ Fill this in at the end of each phase. Leave a cell empty rather than estimating
 ## Open questions
 | # | Question | Raised | Proposed answer | Status |
 |---|---|---|---|---|
-| Q1 | Scaffold method for P1 (create-next-app via temp directory vs manual) | P0 | create-next-app in a temp directory, then move; strip unused files | Open (decide at P1 start) |
-| Q2 | Next.js / React major versions to pin | P0 | Latest stable at P1 start, confirming AntD and dnd-kit compatibility | Open |
-| Q3 | Should JSON import become undoable in future? | P0 | No for MVP (SPEC §6.2); revisit after P10 | Deferred |
+| Q1 | Scaffold method for P1 (create-next-app via temp directory vs manual) | P0 | create-next-app in a temp directory, then move; strip unused files | Resolved (human, 2026-12-02): temp-directory scaffold |
+| Q2 | Next.js / React major versions to pin | P0 | Latest stable at P1 start, confirming AntD and dnd-kit compatibility | Resolved: Next 16.4.6, React 19.3.1 (ADR-011) |
+| Q3 | Should JSON import become undoable in future? | P0 | No for MVP (SPEC §6.2); revisit after P10 | Resolved (human, 2026-12-02): import and reset clear history after confirmation |
+| Q4 | Upgrade the dev machine from macOS 13 so the latest Playwright and an up-to-date WebKit can be used? | P1 | Upgrade before P10, or run P10 E2E in Linux CI | Resolved (human, 2026-12-02): no macOS upgrade now. Keep Playwright 1.57.0 locally. Reassess at P10 and use Linux CI with supported browser versions if needed for NFR-6 evidence. See risk R1. |
+| Q5 | ESLint 9 is out of upstream support. When should we move to ESLint 10? | P1 | When `eslint-config-next`'s plugins declare ESLint 10 support | Resolved (human, 2026-12-02): reassess at P10; known risk R2 meanwhile |
+
+## Known risks
+| ID | Risk | Impact | Mitigation / owner decision | Reassess |
+|---|---|---|---|---|
+| R1 | Local Playwright is pinned to 1.57.0 because macOS 13 has no newer browser builds. Its binaries are older (Chromium 143.0, Firefox 144.0) and WebKit build 2140 is **frozen** (no updates on macOS 13). | Local E2E may miss regressions that only show in current browsers, especially current Safari/WebKit. Local results are not sufficient evidence for NFR-6 "current versions". | Use the pinned version locally only. At P10, if the OS is unchanged, run the full E2E suite in Linux CI with supported current Playwright and browser versions, and treat that as the NFR-6 evidence. | P10 |
+| R2 | ESLint 9.39.5 is out of upstream support (npm deprecation notice). | No upstream security or bug fixes for the linter (dev-only tool; not shipped to users). | Pinned exactly; dev-time only. Move to ESLint 10 once the `eslint-config-next` plugin peer ranges allow it. | P10 |
+| R3 | `src/app/**` is excluded from unit coverage. | Logic placed in route files would escape the coverage thresholds. | Allowed only while `src/app` is thin framework wiring (AGENTS.md §7.11). Business logic must live in core, state, platform or features. Reviewed at every phase checkpoint. | Every phase |
+| R4 | TypeScript pinned to 6.0.x (7.x not supported by typescript-eslint). | Upgrading to TypeScript 7 is blocked. | Exact pin; recheck the typescript-eslint peer range at P10. | P10 |

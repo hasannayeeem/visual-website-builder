@@ -55,6 +55,7 @@ Log (this file + PLAN) → Human review → next phase
 | ADR-008 | Ordered validation pipeline with a version envelope | Accepted |
 | ADR-009 | Fixed hierarchy: Sections at the root, leaves inside, no nesting | Accepted |
 | ADR-010 | Preview-only breakpoints (no per-breakpoint props in MVP) | Accepted |
+| ADR-011 | Toolchain versions: latest *compatible*, pinned exactly, Node 24 LTS | Accepted (approved by human 2026-12-02) |
 
 ---
 
@@ -126,6 +127,34 @@ Log (this file + PLAN) → Human review → next phase
 - **Decision:** breakpoints change only the frame width. Styles are shared across breakpoints and rely on intrinsic responsiveness.
 - **Consequences:** a faithful preview without media queries; a documented upgrade path (SPEC §10.4).
 
+### ADR-011 — Toolchain versions: latest compatible, pinned exactly
+- **Context:** The human decided to use the latest compatible stable versions. The newest release of several packages conflicted with peer ranges or with the development machine (macOS 13.5, system Node 20.6.1).
+- **Decision:**
+  - **Node 24 LTS** via the existing nvm installation and `.nvmrc`
+  - **Next 16.4.6, React 19.3.1**, AntD 6.7.2, Zustand 5.1.0, Zod 4.6.7, dnd-kit (core 6.3.1, sortable 10.0.0), Vitest 5.1.2
+  - **TypeScript 6.0.3**, not 7.x: typescript-eslint requires < 6.1
+  - **ESLint 9.39.5**, not 10.x: the eslint-config-next plugins support only up to 9
+  - **Playwright 1.57.0**, not 1.65: the newest release with mac13-arm64 browser builds
+  - All versions pinned exactly (`--save-exact`)
+  - Other P1 decisions:
+    - Prettier excludes Markdown (keeps doc tables readable as raw text)
+    - coverage excludes `src/app/**` (thin Next.js composition roots, covered by E2E)
+    - `agentRules: false` keeps AGENTS.md the single source of agent rules
+- **Alternatives:**
+  - downgrade Next.js and Vitest to fit Node 20.6: rejected, because Node 20 is end-of-life
+  - run E2E only in Linux CI: postponed to P11, but local evidence is needed per phase
+  - install Docker: not available on this machine
+- **Consequences:**
+  - The local WebKit build is frozen (no updates on macOS 13), so final NFR-6 evidence should also come from CI or an upgraded OS (PLAN Q4).
+  - ESLint 9 is out of upstream support (PLAN Q5).
+  - Exact pins make upgrades deliberate and reviewable.
+- **Approval (human, 2026-12-02):**
+  - **Accepted**, including all version deviations.
+  - macOS stays on 13. Playwright 1.57.0 is kept temporarily for local development; its browser binaries are old and WebKit is frozen (PLAN risk R1).
+  - Browser compatibility is reassessed at P10, with Linux CI on supported browser versions used for NFR-6 evidence if needed.
+  - ESLint 10 is reassessed at P10; ESLint 9's unsupported status is a known risk (R2).
+  - The `src/app` coverage exclusion holds only while that directory is thin framework wiring (AGENTS.md §7.11, risk R3).
+
 ---
 
 ## 4. Phase entries
@@ -175,6 +204,42 @@ Log (this file + PLAN) → Human review → next phase
 | Undo/redo present as a required MVP feature in PRD, SPEC, PLAN, AGENTS and CLAUDE | Pass |
 | Hierarchy (Sections at root, leaves inside, no nesting) stated consistently | Pass (PRD §2.1, SPEC §3.3–3.4, AGENTS §7.2, ADR-009) |
 | No API keys in the browser; LLM server-side only | Pass (PRD FR-23/US-12, SPEC §12.4, AGENTS §7.8, ADR-005) |
+
+### P1 — Project scaffold and tooling (2026-12-02)
+
+**What happened**
+1. **Decisions up front.** The human gave four decisions before starting: temp-directory scaffold, latest compatible versions, import and reset clearing history, and recording only actual measurements.
+2. **Compatibility checks before install.** Checking the engine and peer ranges of every approved package showed:
+   - the system Node (20.6.1) was too old
+   - TypeScript 7 and ESLint 10 were incompatible with the Next.js lint stack
+
+   These were resolved before installing anything (ADR-011).
+3. **Scaffold.** It ran in the scratchpad, and only the needed files were copied in, with no-overwrite copies. Reading the generated files showed that `create-next-app` creates its own `AGENTS.md` and that `next dev` keeps rewriting a managed block in it. Setting `agentRules: false` turns that off, and a `next dev` run confirmed AGENTS.md was left untouched (hash unchanged).
+4. **Playwright on macOS 13.** Browser installation failed: Playwright 1.65 has no builds for this OS. Inspecting older `playwright-core` packages found 1.57.0 as the newest release supporting all three browsers, and it was pinned.
+5. **Enforcement shown to work, not assumed.** Boundary lint and coverage thresholds were each proved by a deliberate violation that failed and passed again once reverted.
+6. **Verification.** `npm run verify` passed end to end; evidence is in PLAN P1.
+
+**Decisions:** ADR-011.
+
+**AI helped with:** checking compatibility across about 28 packages, inspecting package internals (Next's agent-file generator, Playwright's platform table) instead of guessing, and writing the config and boundary rules.
+
+**AI got wrong / rework:**
+- Playwright was first installed at the latest version without checking OS support, which meant one reinstall. The engine checks covered Node but not the host OS.
+- **Lesson:** for tools that download native binaries, check host-platform support during the compatibility step.
+
+**Human corrections:** none during the phase.
+
+**Human review decisions (2026-12-02):**
+- ADR-011 and the version deviations approved.
+- No macOS upgrade now; Playwright 1.57.0 kept locally for now; browser compatibility and ESLint 10 reassessed at P10.
+- The `src/app` coverage exclusion is conditional on it staying thin.
+
+These are recorded as PLAN risks R1–R4.
+
+**Lessons**
+- "Latest" is not one decision. Each package has to be checked against peers, the Node engine and the host OS, and the reason recorded, or the next upgrade will repeat the investigation.
+- Generated scaffolds can carry agent-targeted files and self-modifying behavior. Read what a generator writes before merging it into a repository with its own agent rules.
+- A guardrail counts as evidence only once it has been seen failing.
 
 ---
 
