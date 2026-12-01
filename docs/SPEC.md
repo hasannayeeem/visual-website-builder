@@ -1,0 +1,637 @@
+# Technical Specification — AI-Assisted Website Builder & Inspector
+
+| Field | Value |
+|---|---|
+| Status | Draft for review (Phase 0) |
+| Last updated | 2026-12-01 |
+| Requirements | [PRD](./PRD.md) (FR-x / NFR-x / US-x IDs) |
+| Roadmap | [PLAN](../PLAN.md) |
+| Decisions | ADRs in [learning-log](./learning-log.md#3-architecture-decision-records) |
+
+The schemas and signatures below are normative in shape. Exact names may be refined during implementation, but any change in behavior requires a SPEC update and human approval ([AGENTS.md §8](../AGENTS.md#8-human-approval-checkpoints)).
+
+---
+
+## 1. Overview
+
+The application is a **client-side** single-page editor served by Next.js (App Router). There is no backend in the MVP. Everything is built around one serializable **PageDocument**:
+
+```
+user input ──► store action ──► pure core operation ──► new PageDocument
+                    │                                         │
+                    ▼                                         ▼
+           history (undo/redo)              React renderers / HTML serializer /
+                                            inspector / autosave
+```
+
+Covers: all FRs. The architecture is shaped mainly by NFR-10 (maintainability) and NFR-9 (reliability).
+
+---
+
+## 2. Architecture and layering (NFR-10, ADR-003)
+
+### 2.1 Folder layout
+```
+src/
+  app/                       Next.js routes and providers (layout.tsx, page.tsx)
+  core/                      PURE TypeScript: no React / Next / AntD / DOM / zustand
+    model/                   Zod schemas, inferred types, ids, factories,
+                             invariants, operations, placement rules
+    components/<type>/       definition.ts per type: props schema, defaults,
+                             property-field metadata, style mapping, toHtml
+    registry.ts              Record<ComponentType, ComponentDefinition>
+    style/                   cssValues.ts (validators), propsToStyle.ts
+    history/                 pure history reducer (record / undo / redo)
+    persistence/             envelope, pipeline, migrations/, errors,
+                             StorageAdapter interface + MemoryStorageAdapter
+    export/                  escape.ts, url.ts, serializeHtml.ts
+    inspector/               types, InspectorProvider, rules/, contrast.ts,
+                             RuleBasedProvider
+  state/                     zustand/vanilla store + slices (may import core, zustand)
+  platform/                  Browser adapters: LocalStorageAdapter, file download,
+                             file reading, storage-event subscription
+  features/
+    editor/                  AntD UI: EditorLayout, LibraryPanel, Canvas,
+                             PropertiesPanel, PageSettings, Toolbar, StatusBar
+      renderers/             React renderer per type: Record<ComponentType, Renderer>
+      library/icons.ts       Record<ComponentType, AntD icon>
+      fields/                Property-field-kind → AntD control mapping
+      dnd/                   dnd-kit wiring (sensors, collision, overlay)
+      shortcuts/             Keyboard shortcut hook
+    inspector/               InspectorPanel
+    persistence/             Autosave hook, recovery banner, import/export UI
+tests/
+  e2e/                       Playwright specs, fixtures, perf and a11y harnesses
+```
+Unit and component tests sit next to their source as `*.test.ts(x)`.
+
+### 2.2 Dependency rules
+| Layer | May import | Must not import |
+|---|---|---|
+| `core/` | `zod`, other `core/` modules | react, next, antd, @dnd-kit, zustand, `window`/`document`/`localStorage` |
+| `state/` | `core/`, `zustand/vanilla` | react, antd, next, `platform/` |
+| `platform/` | `core/` (types and interfaces), browser APIs | react, antd, `features/` |
+| `features/` | `core/`, `state/`, `platform/`, react, antd, @dnd-kit, `zustand` (React bindings) | — |
+| `app/` | `features/`, `state/`, antd registry | `core/` internals directly (go through features) |
+
+Enforcement: ESLint `no-restricted-imports` with file-pattern overrides per layer. P1 must show that a deliberate violation fails lint.
+
+The approved dependency list is maintained in one place only: [AGENTS.md §3](../AGENTS.md#3-stack-and-approved-dependencies).
+
+### 2.3 Rendering model
+- The editor root is a client component (`'use client'`). Storage is read **after mount** (in an effect), never during render, which prevents hydration mismatches.
+- AntD is wired through `@ant-design/nextjs-registry` (`AntdRegistry` in `app/layout.tsx`) to avoid a flash of unstyled content.
+
+---
+
+## 3. Data model (FR-1, FR-7, FR-8, FR-9, FR-10)
+
+### 3.1 Schema (schemaVersion 1)
+All types are inferred from Zod schemas (`z.infer`). Zod is the single source of truth (ADR-006).
+
+```ts
+type NodeId = string;                       // crypto.randomUUID() via injectable IdGenerator
+
+type Length = { value: number; unit: 'px' | 'rem' | '%' };   // ranges per field, §4.3
+type Color  = string;                       // /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i
+type Spacing = { top: Length; right: Length; bottom: Length; left: Length };
+
+type FontFamily = 'system' | 'serif' | 'mono' | 'humanist' | 'geometric'; // mapped to fixed stacks
+type FontWeight = 400 | 500 | 600 | 700;
+type TextAlign  = 'left' | 'center' | 'right' | 'justify';
+
+type TextStyle = {
+  fontFamily?: FontFamily; fontSize?: Length; fontWeight?: FontWeight;
+  lineHeight?: number /* 1.0–3.0 unitless */; textAlign?: TextAlign;
+  color?: Color; backgroundColor?: Color;
+  padding: Spacing; margin: Spacing;
+};
+type BoxStyle = { backgroundColor?: Color; padding: Spacing; margin: Spacing };
+
+type HeadingNode = { id; type: 'heading'; props: { text: string; level: 1|2|3|4|5|6; style: TextStyle } };
+type TextNode    = { id; type: 'text';    props: { text: string; style: TextStyle } };
+type ImageNode   = { id; type: 'image';   props: { src: string; alt: string; decorative: boolean;
+                                                   width: Length; style: BoxStyle } };
+type ButtonNode  = { id; type: 'button';  props: { label: string; href: string; openInNewTab: boolean;
+                                                   style: TextStyle } };
+type SectionNode = { id; type: 'section'; children: NodeId[];
+                     props: { direction: 'column' | 'row'; gap: Length;
+                              alignItems: 'start'|'center'|'end'|'stretch';
+                              justifyContent: 'start'|'center'|'end'|'space-between';
+                              style: BoxStyle } };
+
+type LeafNode = HeadingNode | TextNode | ImageNode | ButtonNode;
+type Node = LeafNode | SectionNode;           // discriminated union on `type`
+
+type PageSettings = { title: string /* ≤ 200 */; description: string /* ≤ 500 */;
+                      lang: string /* BCP 47 regex, default 'en' */ };
+
+type PageDocument = { page: PageSettings; rootIds: NodeId[]; nodes: Record<NodeId, Node> };
+
+type PersistedEnvelope = { schemaVersion: 1; savedAt: string /* ISO */; document: PageDocument };
+```
+
+**Why lengths are structured objects:** values like `{value, unit}` are validated per part and then rendered as CSS. No free-form CSS string ever reaches the output (§11.3).
+
+**Text limits:** Heading and Button text max 500 characters; Text max 10,000; URLs max 2,048; alt max 500.
+
+### 3.2 Normalization (ADR-001)
+Nodes are stored flat in `nodes`; order comes from `rootIds` and `SectionNode.children`. Lookup, move and delete are O(1) by ID, and unchanged nodes keep their object identity across edits (structural sharing). That keeps history snapshots cheap (§6) and lets React skip re-rendering unchanged nodes.
+
+### 3.3 Invariants
+`checkInvariants(doc): InvariantViolation[]` is pure and runs at load/import time (§9.3) and in tests after every operation. In development builds it also runs after every store edit (an assertion).
+
+| ID | Invariant |
+|---|---|
+| I1 | Every ID in `rootIds` exists in `nodes` and is a `section`. |
+| I2 | Every ID in any `children` exists in `nodes` and is a leaf (not a `section`). |
+| I3 | Every node is referenced exactly once (in `rootIds` or exactly one `children`), so there are no orphans and no shared nodes. |
+| I4 | No duplicate IDs within `rootIds` or within any `children`. |
+| I5 | Each record key equals its node's `id`. |
+| I6 | Only `section` nodes have `children`, which follows from the schema. |
+
+### 3.4 Operations (pure)
+`core/model/operations.ts`. Each operation is `(doc, args) → Result<PageDocument, OperationError>`. It never mutates its input, and it returns the **same reference** when nothing changed, so a no-op edit records no history.
+
+| Operation | Notes |
+|---|---|
+| `addNode(doc, type, placement, ids)` | Uses the factory defaults. Adding a leaf with no Section creates a Section too, as one operation. |
+| `removeNode(doc, id)` | Removing a Section removes its children. |
+| `duplicateNode(doc, id, ids)` | Deep-copies a Section's children with new IDs and inserts after the original. |
+| `moveNode(doc, id, placement)` | Validated with `canPlace`. Moves to the same position are no-ops. |
+| `updateNodeProps(doc, id, patch)` | Validated against the type's props schema; an invalid patch gives an error and leaves `doc` unchanged. |
+| `updatePageSettings(doc, patch)` | Validated against `PageSettingsSchema`. |
+
+`Placement = { parentId: NodeId | null; index: number }` (`null` = root).
+
+`canPlace(doc, nodeType, placement): boolean` is the single hierarchy rule shared by operations, DnD (§8) and the move buttons. Sections may only be placed at the root; leaves only in a Section.
+
+---
+
+## 4. Component registry and rendering (FR-1, FR-8, FR-9, NFR-10)
+
+### 4.1 Core definition (pure)
+```ts
+interface ComponentDefinition<T extends ComponentType> {
+  type: T;
+  label: string;                         // display name (plain text)
+  isContainer: boolean;                  // true only for 'section'
+  propsSchema: z.ZodType<PropsOf<T>>;
+  createDefaultProps(): PropsOf<T>;
+  fields: PropertyField[];               // metadata that drives the properties panel
+  toStyle(props: PropsOf<T>): CssDeclarations;  // via shared propsToStyle (§4.4)
+  toHtml(node: NodeOf<T>, ctx: SerializeContext): string;   // implemented in P8 (§11)
+}
+export const registry: { [K in ComponentType]: ComponentDefinition<K> };
+```
+`PropertyField` is pure metadata, for example:
+`{ key: 'style.fontSize', group: 'typography', kind: 'length', label: 'Font size', units: ['px','rem'], min: 8, max: 160 }`.
+Field kinds: `text`, `textarea`, `select`, `number`, `length`, `color`, `spacing`, `boolean`, `url`.
+
+### 4.2 UI side (React)
+- `features/editor/renderers/index.ts`: `const renderers: { [K in ComponentType]: Renderer<K> }`. A missing renderer is a compile error.
+- `features/editor/library/icons.ts`: `Record<ComponentType, ReactNode>`.
+- `features/editor/fields/`: maps each `PropertyField.kind` to an AntD control. The panel is generated from `registry[type].fields`. Controls validate locally and dispatch `updateNodeProps`. An invalid value shows an inline error and is not dispatched.
+- Renderers are memoized on node identity (`React.memo`) and read their node from the store by ID through a selector.
+
+### 4.3 Property applicability
+| Group | Heading | Text | Image | Button | Section |
+|---|---|---|---|---|---|
+| Content | text, level | text | src, alt, decorative, width (px 16–2000 / % 1–100) | label, href, openInNewTab | direction, gap (px 0–200), alignItems, justifyContent |
+| Typography | family, size (px 8–160 / rem 0.5–10), weight, line height | ✓ | — | ✓ | — |
+| Color | text, background | ✓ | background | ✓ | background |
+| Spacing | padding/margin (px 0–400 / rem 0–25) | ✓ | ✓ | ✓ | ✓ |
+| Alignment | textAlign | ✓ | — | ✓ | via alignItems/justifyContent |
+
+### 4.4 One style mapping for canvas and export
+`propsToStyle(props) → CssDeclarations` (`Array<[cssProperty, cssValue]>`) is the **only** place props become CSS. Every value passes through the `cssValues.ts` serializers (§11.3).
+- The canvas adapter converts the declarations to a React `CSSProperties` object (camelCase).
+- The HTML serializer writes them into a class rule.
+
+Because both use the same output, the canvas and the export cannot drift apart (tested in P8).
+
+### 4.5 Editor chrome
+Selection outlines, drag handles and node toolbars wrap renderers in a `NodeFrame` component. Renderers output content markup only, so preview mode (FR-14) just renders without `NodeFrame`.
+
+---
+
+## 5. State management (Zustand)
+
+### 5.1 Store shape
+The store is created with `zustand/vanilla` `createStore` in `state/`, and React binds it through `useStore` with selectors.
+
+```ts
+type EditorState = {
+  history:     { past: PageDocument[]; present: PageDocument; future: PageDocument[];
+                 coalesce: { key: string; at: number } | null };
+  selection:   { selectedId: NodeId | null };
+  ui:          { breakpoint: 'desktop'|'tablet'|'mobile'; mode: 'edit'|'preview';
+                 inspectorOpen: boolean };
+  persistence: { status: 'idle'|'dirty'|'saving'|'saved'|'error'|'disabled';
+                 error: PersistenceError | null; externalChange: boolean };
+  inspector:   { issues: Issue[]; running: boolean; forDocument: PageDocument | null };
+};
+```
+The current document is always `history.present`.
+
+### 5.2 Actions
+- **Document edits** go through one entry point: `applyEdit(operation, options?: { coalesceKey?: string })`. It runs the pure operation, records history (§6), then fixes selection. Every user-initiated document change uses it (enforced by code review and tests). There is no other way to set `present`, apart from the replace actions below.
+- **Replace actions:** `loadDocument(doc)` (startup), `importDocument(doc)` and `resetDocument()`. These set `present` and clear history (§6.2).
+- **Non-document actions:** `select`, `setBreakpoint`, `setMode`, `toggleInspector`, persistence status setters and `undo`/`redo`.
+- **Selection repair** after any document change: if `selectedId` no longer exists, it falls back to next sibling → previous sibling → parent Section → null (PRD US-3).
+- **Dependencies** such as `clock.now()` and `ids.next()` are injected when the store is created, so tests are deterministic.
+- **Selectors** use shallow equality. Components subscribe to the smallest slice they need (e.g. one node by ID). This supports NFR-1.
+
+No `immer`: operations do structural sharing by hand (ADR-002 rationale: fewer dependencies, explicit sharing).
+
+---
+
+## 6. Undo/redo history (FR-11, NFR-2, ADR-002)
+
+### 6.1 Design: snapshot stacks
+`core/history/history.ts` is pure and framework-independent:
+```ts
+record(h, next: PageDocument, opts: { coalesceKey?: string; now: number }): History
+undo(h): History        redo(h): History        breakCoalescing(h): History
+```
+- `record` does nothing if `next === h.present` (no-op edit).
+- If `opts.coalesceKey` equals `h.coalesce.key` **and** `now - h.coalesce.at ≤ 500 ms`, then `present` is replaced and `past` is unchanged (merged). `coalesce.at` is updated, which gives a sliding window.
+- Otherwise `present` is pushed onto `past` and `future` is cleared.
+- `past` is capped at **100** entries; the oldest entries are dropped first.
+- `undo` and `redo` move snapshots between the stacks and reset `coalesce` to `null`.
+
+**Why snapshots rather than the command pattern:** with structural sharing (§3.2) each snapshot costs only the changed path, roughly O(depth), not O(document). Snapshots can't produce inverse-operation bugs, they work for every operation automatically, and they are easy to test. The memory cost (100 × changed paths) is acceptable for documents of a few hundred nodes. Command or patch history stays possible if collaboration is ever needed (ADR-002).
+
+### 6.2 History semantics (normative; the single definition)
+| Action | History behavior |
+|---|---|
+| User document edits: add, delete, duplicate, move/reorder, property change, page-settings change | **Recorded** (one entry each) |
+| Continuous edits (typing in text fields, number/slider drags, color picker drags) | **Coalesced** by `coalesceKey = "<nodeId|page>:<propPath>"` within a 500 ms sliding window |
+| Coalescing break | Field blur, selection change, any structural operation, undo/redo, drag start |
+| Drag and drop | **One entry per completed drop.** No document change during drag-over. A cancelled drag records nothing. |
+| Selection changes | **Not recorded.** After undo/redo, selection is kept if the node exists; otherwise it is repaired (§5.2). |
+| UI state (breakpoint, preview mode, panels, inspector) | **Not recorded** |
+| Startup load from storage | Sets the initial `present`; history starts **empty** |
+| JSON import | Confirmation dialog → replaces `present`, **clears** history (not undoable) |
+| Reset / new document | Confirmation dialog → replaces `present`, **clears** history (not undoable) |
+| Autosave and inspector runs | **No effect** on history |
+| Invalid edit (rejected by schema or `canPlace`) | **Not recorded**; document unchanged |
+| History limit | 100 undo steps. A new edit clears the redo stack. |
+
+### 6.3 Text field integration
+Text inputs are controlled by the store value. Each keystroke dispatches `applyEdit(updateNodeProps…, { coalesceKey })`; on blur the field calls `breakCoalescing`. This keeps the canvas live while one typing burst stays one undo step.
+
+---
+
+## 7. Keyboard shortcuts (FR-12, NFR-5)
+
+| Shortcut | Action | Condition |
+|---|---|---|
+| Cmd/Ctrl + Z | Undo | Focus not in an editable element |
+| Cmd/Ctrl + Shift + Z, Ctrl + Y | Redo | Same |
+| Delete, Backspace | Delete selected node | Same, and a node is selected |
+| Cmd/Ctrl + D | Duplicate selected node (prevents the browser's bookmark shortcut) | Same |
+| Esc | Deselect, or exit preview mode | Always (not while a drag is active) |
+| Space/Enter on drag handle, then arrows, Space/Esc | Keyboard drag (dnd-kit) | Handle focused |
+
+An "editable element" is any `input`, `textarea`, `select` or `[contenteditable]`, or an element inside an AntD picker popup. In those, the browser's native behavior wins (US-5). A single `useEditorShortcuts` hook on `window` handles all shortcuts. It ignores events with `isComposing` set (IME input).
+
+---
+
+## 8. Drag and drop (FR-2, FR-6, FR-7)
+
+### 8.1 Structure
+- A single `DndContext` wraps the library and the canvas.
+- The root has a `SortableContext` over `rootIds` (vertical list). Each Section has a `SortableContext` over its `children`, using a list strategy that follows its direction (vertical for column, horizontal-wrap for row).
+- Draggable IDs: canvas nodes use their `NodeId`. Library items use `library:<type>`.
+- Droppable IDs: nodes (as sortable items), plus `section-body:<sectionId>` for every Section body, so that empty Sections are drop targets.
+
+### 8.2 Sensors
+- `PointerSensor` with `activationConstraint: { distance: 6 }`, so a click still selects without starting a drag.
+- `KeyboardSensor` with `sortableKeyboardCoordinates`.
+- Drag starts only from the node's drag handle (an accessible button labelled "Drag <type>").
+
+### 8.3 Validation and collision
+- `resolveDrop(doc, active, over) → Placement | null` is pure and lives in `core/model/placement.ts`. It uses `canPlace`.
+- Collision detection is filtered by the type being dragged: Section drags only consider root Sections; leaf drags only consider leaves and Section bodies.
+- When `resolveDrop` returns `null`, the overlay shows a "not allowed" style, and dropping does nothing.
+
+### 8.4 Lifecycle
+| Phase | Behavior |
+|---|---|
+| `onDragStart` | `breakCoalescing`; remember the source; show the `DragOverlay` |
+| `onDragOver` | Compute a **visual** placeholder only; the document is not changed |
+| `onDragEnd` | If the placement is valid and changes something: one `applyEdit(moveNode or addNode)`, i.e. one history entry. The moved or added node becomes selected. |
+| `onDragCancel` (Esc) | Nothing changes; no history entry |
+
+- **Screen-reader announcements:** custom dnd-kit `announcements` use human-readable labels such as "Heading 'Welcome' moved to Section 2, position 1".
+- Undo/redo shortcuts are ignored while a drag is active.
+
+### 8.5 Non-drag alternatives
+- **Move up/down buttons** (node toolbar and properties panel) use `canPlace`:
+  - A leaf at the edge of its Section crosses into the start or end of the adjacent Section.
+  - A Section moves among root positions.
+  - The buttons are disabled when no move is possible.
+  - These buttons are also the most reliable target for E2E tests.
+- **Click-to-add placement (FR-2):**
+  - A leaf goes after the selected leaf, or at the end of the selected Section. With no selection it goes at the end of the last Section; with no Sections, a new Section is created around it.
+  - A Section goes after the selected (or containing) Section, or at the end of the root.
+
+---
+
+## 9. Persistence and validation (FR-15 – FR-19, NFR-9)
+
+### 9.1 Storage adapter
+```ts
+interface StorageAdapter {
+  read(key: string): Result<string | null, StorageUnavailableError>;
+  write(key: string, value: string): Result<void, StorageUnavailableError | QuotaExceededError>;
+  remove(key: string): Result<void, StorageUnavailableError>;
+}
+```
+- `MemoryStorageAdapter` lives in `core/persistence/` and is used by tests.
+- `LocalStorageAdapter` lives in `platform/`. It wraps every call in try/catch, because access can throw in privacy modes, and it classifies quota errors.
+
+**Keys:**
+- primary: `aiwb:document`
+- backups: `aiwb:document:backup:<ISO timestamp>` (at most 3 kept; the oldest are removed only after a new backup succeeds)
+
+### 9.2 Envelope
+```ts
+const EnvelopeSchema = z.object({ schemaVersion: z.number().int().min(1), savedAt: z.string().optional(),
+                                   document: z.unknown() });
+```
+The version lives in the envelope so it can be read **before** the document shape is known.
+
+### 9.3 Validation pipeline (shared by startup load and JSON import)
+`loadDocumentFromText(raw: string): LoadResult` is pure, in `core/persistence/pipeline.ts`.
+
+| Step | Check | Failure result |
+|---|---|---|
+| 1 | Parse JSON safely (`try { JSON.parse }`). For imports, size ≤ 2 MB is checked first. | `ParseError` / `TooLargeError` |
+| 2 | Validate the envelope (`EnvelopeSchema.safeParse`) | `EnvelopeError` |
+| 3 | `schemaVersion > CURRENT_SCHEMA_VERSION` → **reject**. Never migrate down, never rewrite. | `UnsupportedVersionError` |
+| 4 | `schemaVersion < CURRENT`: validate `document` against **that version's** schema, then apply step migrations `vN → vN+1` in order, validating after each step against the target version's schema | `MigrationError { fromVersion, step, issues }` |
+| 5 | Validate against the current `PageDocumentSchema` | `SchemaError { issues }` |
+| 6 | `checkInvariants(document)` must return no violations (§3.3) | `InvariantError { violations }` |
+| 7 | Accept → `{ ok: true, document, migratedFrom?: number }` | — |
+
+Only after step 7 does the store replace `present` (and clear history, §6.2).
+
+- **Migrations:** a migration registry maps `fromVersion → { fromSchema, migrate }`. With only v1 existing, the mechanism is proven by tests using a **test-only** v0 fixture migration.
+- **Unknown fields:** schemas are `strict` for node props, so typos are not accepted silently. Unknown component types fail at step 5 through the discriminated union.
+
+### 9.4 Startup and recovery
+| Situation | Behavior |
+|---|---|
+| No stored data | Start with a blank document (one empty Section); autosave enabled |
+| Storage unavailable | Start blank; status `disabled` with an explanation; JSON export is still possible |
+| `UnsupportedVersionError` | **Do not touch storage.** Start blank; autosave `disabled`; a banner explains the problem and offers "Download stored data" (the raw text). Autosave is re-enabled only after an explicit "Discard stored data and start fresh" confirmation. |
+| Any other failure (steps 1, 2, 4, 5, 6) | Try to write the raw text to a backup key. **If the backup succeeds:** a banner says "Recovered: your previous data was invalid and was backed up", with a download option, and autosave is enabled. **If the backup fails** (quota or unavailable): the primary key is left unchanged, autosave is `disabled`, and the banner offers "Download stored data" plus an explicit "Reset storage" confirmation. **The original data is never lost without explicit user consent.** |
+
+### 9.5 Autosave
+- Subscribes to `history.present` changes and debounces them by **800 ms** (status `dirty` → `saving` → `saved`).
+- Writes `PersistedEnvelope` JSON to the primary key.
+- If the write fails with a quota error: status `error`, and the document stays in memory. One retry happens on the next edit; it never retries in a loop.
+- Paused while `persistence.status === 'disabled'` or `externalChange === true`.
+
+### 9.6 Multi-tab
+- `platform/` subscribes to the `storage` event for the primary key. When another tab writes it, set `externalChange = true` and pause autosave.
+- A banner offers "Load newer version" (runs the pipeline, confirms, replaces the document and clears history) or "Keep mine" (resumes autosave, which overwrites the other tab's data, and the user is told so).
+
+### 9.7 JSON file import/export
+- **Export:** pretty-printed `PersistedEnvelope`, filename `<slug(title)|page>-<yyyyMMdd-HHmm>.json`, downloaded via Blob in `platform/`.
+- **Import:** `<input type="file" accept="application/json,.json">`, read as text in `platform/`, then the §9.3 pipeline, then a confirmation dialog (it warns that history will be cleared). On success the document is replaced and history cleared; on failure a specific error message is shown and nothing changes.
+
+---
+
+## 10. Responsive preview (FR-13, FR-14)
+
+### 10.1 Breakpoints
+| Breakpoint | Frame width |
+|---|---|
+| Desktop | 1280 px |
+| Tablet | 768 px |
+| Mobile | 375 px |
+
+### 10.2 Canvas frame
+The canvas renders inside a fixed-width frame centered in the work area. If the work area is narrower than the frame, it scrolls horizontally. **CSS transform scaling is not used**, because transforms distort dnd-kit pointer coordinates.
+
+### 10.3 Content isolation
+- Page content renders under `.aiwb-canvas`, which has a scoped base reset (box-sizing, margins, `img { max-width: 100% }`) and the same base CSS as the export.
+- AntD styles are class-scoped (CSS-in-JS) and do not target bare elements inside the canvas.
+- The canvas content area is `role="region"` with an accessible label.
+
+### 10.4 Known limitation and migration path
+- `@media` queries respond to the browser viewport, not the frame width. The MVP therefore relies only on **intrinsic responsiveness**: percentage widths, `max-width: 100%`, and `flex-wrap: wrap` for row Sections. These behave identically in the frame and in the exported page, so the preview is faithful.
+- If per-breakpoint overrides are added later:
+  1. Change the schema so style becomes `{ base, tablet?, mobile? }` (needs `schemaVersion` 2 and a migration).
+  2. Either render the preview in an `<iframe srcDoc>` using the HTML serializer output (real media queries), or use CSS container queries on the frame.
+
+### 10.5 Preview mode
+- Renders the content without `NodeFrame` and hides the panels.
+- The breakpoint selector stays available.
+- Esc or the "Exit preview" button returns to edit mode, with selection and scroll position preserved.
+
+---
+
+## 11. Secure HTML export (FR-20, NFR-8, ADR-007)
+
+### 11.1 Approach
+`serializeHtml(doc): string` is a pure string builder in `core/export/`. It calls `registry[type].toHtml` per node.
+- **Why not React `renderToStaticMarkup`:** keeping `core/` React-free (NFR-10) and controlling every byte of output make the security guarantees reviewable and testable.
+- **Determinism:** the same document always yields byte-identical output, which enables snapshot tests.
+
+### 11.2 Output structure
+```html
+<!doctype html>
+<html lang="{lang}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{title}</title>
+  <meta name="description" content="{description}">
+  <style>/* base reset + one rule per node: .c1{…} .c2{…} */</style>
+</head>
+<body>
+  <main>
+    <section class="c1"> <h1 class="c2">…</h1> <p class="c3">…</p> … </section>
+  </main>
+</body>
+</html>
+```
+| Node | Output |
+|---|---|
+| Heading | `<h{level}>` |
+| Text | `<p>`; newlines become `<br>` *after* escaping |
+| Image | `<img src alt width loading="lazy">`; decorative → `alt=""` |
+| Button | Valid `href` → `<a href>` styled as a button (with `target="_blank" rel="noopener noreferrer"` when `openInNewTab`). Missing or invalid `href` → `<span>` with the label; no link is emitted. |
+| Section | `<section>` |
+
+- Class names are **generated** (`c1`, `c2`, … in traversal order). They never come from user text or node IDs.
+- **No `<script>`**, no inline event handlers, no `style=""` attributes. All CSS goes into the single `<style>` block.
+
+### 11.3 CSS: validation per property
+`core/style/cssValues.ts` exports one serializer per value kind. Each **re-validates** its input and returns `string | null`. A `null` result drops the declaration, as defense in depth on top of the Zod schemas.
+
+| Kind | Accepted | Output |
+|---|---|---|
+| Color | `/^#([0-9a-f]{3}\|[0-9a-f]{6}\|[0-9a-f]{8})$/i` | as is, lowercased |
+| Length | finite number within the field's range; unit ∈ field's allowed units | `${round(value, 3)}${unit}` |
+| Font family | enum key | fixed stack string from a constant table |
+| Font weight / text-align / align-items / justify-content / direction | enum | constant mapping |
+| Line height | finite number 1.0–3.0 | number |
+
+There is no `url()`, no `expression()`, and no free-form strings in CSS, so CSS injection (including a `</style>` breakout) is impossible by construction.
+
+### 11.4 Escaping by context (`core/export/escape.ts`)
+| Context | Function | Escapes |
+|---|---|---|
+| Text node | `escapeText` | `&` `<` `>` |
+| Attribute value (always double-quoted) | `escapeAttr` | `&` `<` `>` `"` `'` |
+| URL attribute (`href`, `src`) | `safeUrl` (§11.5), then `escapeAttr` | — |
+| `<title>` | `escapeText` (title is RCDATA; still escaped) | |
+| `<style>` | Only output of the §11.3 serializers | n/a (no user strings) |
+| `<script>` | Never emitted | n/a |
+
+### 11.5 URL policy (`core/export/url.ts`)
+`safeUrl(input, kind: 'link' | 'image'): string | null`:
+1. Trim; reject if it contains ASCII control characters (U+0000–U+001F, U+007F) or whitespace inside the scheme. Reject if longer than 2,048 characters.
+2. If it starts with `#`, `/`, `./`, `../` or `?`, it's a relative URL: allowed for links; images allow path-relative only.
+3. Reject protocol-relative `//…`.
+4. Otherwise parse with `new URL(input)` and check `protocol` (lowercased) against an allowlist:
+   - **links:** `http:`, `https:`, `mailto:`, `tel:`
+   - **images:** `http:`, `https:`
+5. Everything else returns `null`. This includes `javascript:`, `data:`, `vbscript:`, `file:`, and mixed-case, entity-encoded or whitespace-split variants (the `URL` parser normalizes those, so the check runs on the normalized scheme).
+
+A `null` result means the link becomes a `<span>` and the image is omitted. The inspector rule `security/unsafe-url` reports both (§12.3). The editor's URL fields warn as soon as an unsafe URL is entered. Unsafe URLs are stored (the user may be mid-edit) but are **never rendered as live links on the canvas or in the export**.
+
+### 11.6 Attack-payload test corpus (NFR-8)
+`core/export/__fixtures__/payloads.ts` is run against every user-controlled field (text, title, description, alt, label, href, src, lang):
+- `<script>alert(1)</script>`, `<img src=x onerror=alert(1)>`, `<svg onload=alert(1)>`
+- attribute breakout: `" onmouseover="alert(1)`, `' autofocus onfocus='alert(1)`
+- `</title><script>…`, `</style><script>…`
+- `javascript:alert(1)`, `JaVaScRiPt:alert(1)`, `  javascript:alert(1)`, `java\tscript:alert(1)`, `&#106;avascript:alert(1)`, `%6Aavascript:alert(1)`
+- `data:text/html;base64,…`, `vbscript:…`, `//evil.example`
+- CSS values (must be rejected by the schema and the serializer): `red;}</style><script>`, `expression(alert(1))`, `url(javascript:alert(1))`
+- Unicode: RTL override U+202E, zero-width characters, full-width `＜script＞`
+
+**Assertions:**
+- (a) **String checks:** the output contains no unescaped payload.
+- (b) **DOM check:** in jsdom, parse the output; there are no `<script>` elements, no `on*` attributes anywhere, no `href`/`src` whose resolved protocol is outside the allowlist, and exactly one `<style>` element.
+
+Every payload must pass.
+
+---
+
+## 12. Inspector (FR-21, FR-22, FR-23)
+
+### 12.1 Types
+```ts
+type Issue = { id: string; ruleId: string; category: 'a11y'|'seo'|'design'|'security';
+               severity: 'error'|'warning'|'info'; message: string; help?: string;
+               nodeId: NodeId | null; source: string /* provider id */ };
+
+interface InspectorProvider {
+  readonly id: string;
+  analyze(doc: PageDocument, ctx: { signal: AbortSignal }): Promise<Issue[]>;
+}
+
+interface Rule { id: string; category: Issue['category']; severity: Issue['severity'];
+                 check(doc: PageDocument): Omit<Issue, 'id'|'source'>[] }
+```
+`RuleBasedProvider` runs every rule synchronously and wraps the result in a Promise to fit the interface. It is the **only** provider in the MVP.
+
+### 12.2 Execution
+- Runs 300 ms after the last change to `present`, and on demand with the "Run" button.
+- Each run receives an `AbortSignal`. Results are applied only if `forDocument === present` (stale-result guard).
+- The panel groups issues by severity. Activating an issue with a `nodeId` calls `select(nodeId)` and `scrollIntoView` (FR-22).
+
+### 12.3 Rules (MVP)
+| Rule ID | Category | Severity | Condition |
+|---|---|---|---|
+| `a11y/image-alt` | a11y | error | Image not decorative and `alt` is empty or whitespace |
+| `a11y/heading-order` | a11y | warning | A heading's level is more than one deeper than the previous heading in document order (e.g. h1 → h3) |
+| `a11y/color-contrast` | a11y | error | Text contrast against the **effective background** is < 4.5:1, or < 3:1 for large text (≥ 24 px, or ≥ 18.66 px at weight ≥ 700) |
+| `a11y/button-label` | a11y | error | Button label is empty or whitespace |
+| `seo/title` | seo | error / warning | Title empty (error) or > 60 characters (warning) |
+| `seo/description` | seo | warning | Description empty, or > 160 characters |
+| `seo/h1-count` | seo | warning | No `h1`, or more than one `h1` |
+| `security/unsafe-url` | security | error | `safeUrl` returns `null` for a non-empty `href` or `src` |
+| `design/button-no-link` | design | warning | Button has an empty `href` (it exports as non-interactive text) |
+| `design/min-font-size` | design | warning | Computed font size < 12 px |
+| `design/empty-section` | design | info | Section has no children |
+| `design/font-family-count` | design | info | More than 2 distinct font families on the page |
+
+**Effective background:** the node's background, else the parent Section's background, else the page (`#ffffff`). Colors with alpha are alpha-composited over the layer beneath. Contrast follows the WCAG 2.x relative-luminance formula in `core/inspector/contrast.ts`, and is unit-tested against known reference pairs.
+
+Rules use rendering defaults from `createDefaultProps` and the base stylesheet. For example, a heading's computed size comes from its explicit `fontSize` if set, otherwise the base stylesheet's size for that level.
+
+### 12.4 Future LLM provider (interface only; not implemented)
+The preferred design, when approved:
+1. A **server-side** Next.js Route Handler (e.g. `app/api/inspect/route.ts`) holds the LLM API key in a **server-only environment variable** (never `NEXT_PUBLIC_*`).
+2. The client provider `RemoteLlmProvider implements InspectorProvider` sends a **minimized** document (structure, text and style values; no IDs beyond opaque indices) to that route.
+3. The route validates the request (Zod, size limit), applies rate limiting, calls the LLM, and **validates the LLM response with Zod** against the `Issue[]` shape before returning it. Messages are treated as plain text and rendered escaped.
+4. It is enabled by a server-side feature flag. Without it, only `RuleBasedProvider` runs, so core functionality never depends on the LLM (PRD §1.5).
+
+**Hard rule:** no API key is ever typed into, shipped to, exposed to or persisted in the browser (no localStorage, no cookies, no client bundles). "Bring your own key in the browser" is explicitly rejected (ADR-005).
+
+---
+
+## 13. Edge cases
+
+| # | Case | Expected behavior | Ref |
+|---|---|---|---|
+| E1 | Delete the selected node | Selection repair (§5.2) | US-3 |
+| E2 | Undo restores a deleted node | Node returns at its original index; selection kept or repaired | §6.2 |
+| E3 | Delete the last Section | Document becomes empty; empty-canvas state with an "Add section" call to action | FR-4 |
+| E4 | Add a leaf with no Sections | One operation creates Section + leaf; one history entry | §8.5 |
+| E5 | Drop a Section into a Section, or a leaf at the root | Rejected by `canPlace`; no change; no history | §8.3 |
+| E6 | Drop onto the same position | No-op; no history | §3.4 |
+| E7 | Undo/redo shortcut during a drag | Ignored | §8.4 |
+| E8 | Cmd/Ctrl+Z inside a text input | Native undo; document history untouched | §7 |
+| E9 | Very long text (10,000 characters) | Accepted up to the limit; wraps on canvas; inspector not blocked | §3.1 |
+| E10 | Broken image URL | Canvas shows a placeholder with the alt text; export keeps the URL if it is safe | FR-8 |
+| E11 | Unsafe URL entered | Field warning; never rendered as a live link; inspector error | §11.5 |
+| E12 | Import with duplicate IDs, an orphan node, an unknown type, or a nested Section | Rejected at schema or invariant step with a specific message | §9.3 |
+| E13 | Stored or imported document with a future `schemaVersion` | Rejected; storage untouched | §9.4 |
+| E14 | localStorage quota exceeded | Status `error`; in-memory document preserved | §9.5 |
+| E15 | localStorage unavailable | Autosave disabled; editor fully usable; JSON export available | §9.4 |
+| E16 | Edits in two tabs | Warning banner; autosave paused until the user chooses | §9.6 |
+| E17 | Rapid typing across two fields | Coalescing breaks on key change, giving 2 history entries | §6.2 |
+| E18 | 101st edit | Oldest entry dropped; undo depth 100 | §6.1 |
+| E19 | IME composition (CJK input) | Shortcuts ignored while `isComposing` | §7 |
+| E20 | Empty title or description at export | Export still succeeds (`<title></title>`); inspector errors or warnings guide the user | §12.3 |
+| E21 | Duplicate a Section with many children | New IDs for all copies; invariants hold | §3.4 |
+| E22 | Hydration | No storage access during render | §2.3 |
+
+---
+
+## 14. Testing strategy (NFR-1 – NFR-12)
+
+### 14.1 Levels and tools
+| Level | Tool / env | Scope | Location |
+|---|---|---|---|
+| Unit | Vitest (node env) | All of `core/`: schemas, invariants, operations, placement, history, pipeline and migrations, cssValues, escape, url, serializer, contrast, rules | `src/core/**/*.test.ts` |
+| Store | Vitest (node env) | `state/` actions: `applyEdit` + history semantics table (§6.2) row by row, selection repair | `src/state/**/*.test.ts` |
+| Component | Vitest (jsdom) + Testing Library + user-event + jest-dom | Field controls, properties panel generation, toolbar enable/disable, shortcut hook, recovery banners | `src/features/**/*.test.tsx` |
+| Security | Vitest (jsdom for DOM parse) | §11.6 payload corpus | `src/core/export/*.security.test.ts` |
+| E2E | Playwright: chromium, firefox, webkit; runs against `next build && next start` | One spec per user story US-1 … US-11, plus a keyboard-only journey | `tests/e2e/*.spec.ts` |
+| Accessibility | `@axe-core/playwright` | Editor (edit and preview modes) and exported HTML loaded as a page | `tests/e2e/a11y.spec.ts` |
+| Performance | Playwright + Performance API, production build | NFR-1, NFR-2, NFR-3, using a seeded 200-node fixture | `tests/e2e/perf.spec.ts` |
+
+### 14.2 Conventions
+- **Determinism:** inject `clock` and `ids` into core and store; use Vitest fake timers for coalescing and debounce; Playwright seeds localStorage through `page.addInitScript`.
+- **Test IDs:** `data-testid="<area>-<element>[-<qualifier>]"`, e.g. `library-item-heading`, `toolbar-undo`, `canvas-node`, `inspector-issue`. Canvas nodes also carry `data-node-id` and `data-node-type`. Prefer role- and label-based queries; use test IDs only where roles are ambiguous.
+- **Drag in E2E:** reorder tests cover move buttons and keyboard drag in all browsers, plus at least one pointer drag using stepped `mouse.move`.
+- **Coverage:** Vitest v8 with thresholds from NFR-7, configured in P1 and enforced in CI from P2 onwards.
+- **Evidence:** NFR measurement results are pasted into PLAN.md's evidence tables, with the date, commit (once commits exist), environment and raw numbers.
+
+---
+
+## 15. Extension points (post-MVP)
+- **New leaf component:** a core definition, a renderer and an icon. For a schema change, bump `schemaVersion` and add a migration.
+- **Nested Sections or columns:** relax `canPlace` and invariant I2, add a migration, and use nested `SortableContext`s.
+- **Per-breakpoint styles:** see §10.4.
+- **LLM inspector:** see §12.4.
+- **Collaboration:** replace snapshot history with patch or CRDT operations (ADR-002 consequences).

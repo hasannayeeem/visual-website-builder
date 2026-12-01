@@ -1,0 +1,430 @@
+# PLAN — Implementation roadmap
+
+| Field | Value |
+|---|---|
+| Current phase | **P0 — Documentation (awaiting human review)** |
+| Last updated | 2026-12-01 |
+| Requirements / design | [PRD](./docs/PRD.md) · [SPEC](./docs/SPEC.md) · rules in [AGENTS.md](./AGENTS.md) |
+
+**Rules for this plan:**
+- Each phase is small and can be verified on its own.
+- A phase starts only after human approval, and ends only after a human reviews its evidence (AGENTS.md §8).
+- Evidence tables contain **real** results only; anything not run is recorded as "not run".
+- NFR thresholds live in PRD §4. This plan references them by ID and does not restate them.
+
+---
+
+## Progress overview
+
+| Phase | Title | Depends on | Status |
+|---|---|---|---|
+| P0 | Documentation | — | ✅ Done (awaiting review) |
+| P1 | Project scaffold and tooling | P0 | ⬜ Not started |
+| P2 | Core model and component registry | P1 | ⬜ Not started |
+| P3 | Store and undo/redo history | P2 | ⬜ Not started |
+| P4 | Persistence, validation pipeline, JSON import/export | P2, P3 | ⬜ Not started |
+| P5 | Editor UI, properties, page settings, shortcuts | P3, P4 | ⬜ Not started |
+| P6 | Drag and drop | P5 | ⬜ Not started |
+| P7 | Responsive preview and preview mode | P5 | ⬜ Not started |
+| P8 | Secure HTML export | P2 (core), P5 (UI trigger) | ⬜ Not started |
+| P9 | Inspector | P2, P5, P8 (`safeUrl`) | ⬜ Not started |
+| P10 | Hardening: E2E, a11y, performance, cross-browser | P5–P9 | ⬜ Not started |
+| P11 | Deployment and demonstration | P10 | ⬜ Not started |
+
+Status legend: ⬜ Not started · 🟨 In progress · 🟦 Awaiting review · ✅ Done
+
+### FR coverage map
+| FR | Phase(s) | | FR | Phase(s) |
+|---|---|---|---|---|
+| FR-1 | P2, P5 | | FR-13 | P7 |
+| FR-2 | P2, P5, P6 | | FR-14 | P7 |
+| FR-3 | P5 | | FR-15 | P4, P5 |
+| FR-4 | P2, P5 | | FR-16 | P4, P5 |
+| FR-5 | P2, P5 | | FR-17 | P4, P5 |
+| FR-6 | P2, P5 (buttons), P6 (drag) | | FR-18 | P4, P5 |
+| FR-7 | P2, P6 | | FR-19 | P3, P5 |
+| FR-8 | P2, P5 | | FR-20 | P8 |
+| FR-9 | P2, P5 | | FR-21 | P9 |
+| FR-10 | P2, P5 | | FR-22 | P9 |
+| FR-11 | P3, P5 | | FR-23 | P9 |
+| FR-12 | P5 | | | |
+
+### NFR verification map
+| NFR | First enforced or measured | Final evidence |
+|---|---|---|
+| NFR-1, NFR-2, NFR-3 | P10 (perf harness) | P10, re-measured on the deployed build in P11 |
+| NFR-4, NFR-5 | P5 (smoke), P10 (full) | P10 |
+| NFR-6 | P1 (config), P10 (full suite) | P10 |
+| NFR-7 | P1 (thresholds configured), enforced from P2 | P10 |
+| NFR-8 | P8 | P8 |
+| NFR-9 | P4 | P4 (unit), P10 (E2E) |
+| NFR-10 | P1 (boundary lint) | every phase |
+| NFR-11 | P10 (no-network E2E assertion) | P10 |
+| NFR-12 | P1 | every phase |
+
+---
+
+## P0 — Documentation
+**Goal:** Agree the requirements, architecture, rules and roadmap before any code exists.
+**Delivers:** the base for every FR and NFR.
+
+**Tasks**
+- [x] `docs/PRD.md`: objectives, FR-1…FR-23, NFR-1…NFR-12, scope, US-1…US-12
+- [x] `docs/SPEC.md`: architecture, data model, registry, state, history, DnD, persistence, preview, export, inspector, edge cases, testing
+- [x] `AGENTS.md`: shared agent rules (canonical dependency list and checkpoints)
+- [x] `CLAUDE.md`: Claude-specific workflow; imports AGENTS.md
+- [x] `PLAN.md`: this file
+- [x] `docs/learning-log.md`: workflow, ADRs, Phase 0 entry
+
+**Acceptance criteria**
+- All six files exist; no application code, dependencies, Next.js scaffold or commits.
+- Cross-references are consistent (see the evidence below).
+
+**Verification:** `git status --short` (only docs untracked), plus a manual or grep cross-reference check.
+
+**Evidence**
+| Check | Result | Date |
+|---|---|---|
+| `git status --short -uall` shows only the 6 Phase 0 files | Pass | 2026-12-01 |
+| Every US maps to FRs; every FR appears in the coverage map; no undefined IDs | Pass | 2026-12-01 |
+| ADR refs, relative links, § references resolve | Pass | 2026-12-01 |
+| Single sources: deps (AGENTS §3), NFR thresholds (PRD §4), history (SPEC §6.2), pipeline (SPEC §9.3) | Pass | 2026-12-01 |
+| Full check list and details | learning log §4, "Phase 0 verification results" | 2026-12-01 |
+
+**Review checkpoint:** a human reviews all six documents before P1 starts.
+
+---
+
+## P1 — Project scaffold and tooling
+**Goal:** An empty but fully tooled Next.js app in which every verification command runs.
+**Delivers:** NFR-10 (boundary lint), NFR-12, and the tooling for NFR-6 and NFR-7. **SPEC:** §2, §14.
+
+**Tasks**
+- [ ] Decide the scaffolding method at phase start. Options:
+  - `create-next-app` (TypeScript, App Router, `src/`, ESLint, **no Tailwind**) into a temp directory and move it in, because the repo already contains docs
+  - manual setup
+- [ ] Install **exactly** the AGENTS.md §3 list and commit the lockfile only when approved.
+- [ ] `tsconfig`: `strict`, `noUncheckedIndexedAccess`, path alias `@/*`.
+- [ ] ESLint (`eslint-config-next` + `eslint-config-prettier`) with the `no-restricted-imports` layer rules from SPEC §2.2. Show that a deliberate `react` import inside `src/core/` fails lint, then revert it.
+- [ ] Prettier config (AGENTS.md §6).
+- [ ] Vitest config:
+  - node environment for `core/` and `state/`, jsdom for `features/`
+  - `@vitejs/plugin-react`, jest-dom setup
+  - v8 coverage with the NFR-7 thresholds configured
+- [ ] Playwright config: chromium, firefox and webkit projects; `webServer` = `npm run build && npm run start`.
+- [ ] `app/layout.tsx` with `AntdRegistry`, and a placeholder editor shell page (`'use client'`).
+- [ ] npm scripts from AGENTS.md §4, including `verify`.
+- [ ] Smoke tests: one Vitest unit test, one component test, and one Playwright test (shell renders) per browser.
+
+**Acceptance criteria**
+- `npm run verify` passes on a clean checkout.
+- The boundary lint rule is demonstrated (the violation fails, the revert passes).
+- No dependency outside AGENTS.md §3.
+
+**Verification:** `npm run verify`; `npm ls --depth=0`
+
+**Evidence:** _not run_
+
+**Review checkpoint:** a human approves the scaffold and dependency tree. Commit only with explicit approval.
+
+---
+
+## P2 — Core model and component registry
+**Goal:** A pure, fully tested domain model.
+**Delivers:** FR-1, FR-4, FR-5, FR-6, FR-7, FR-8, FR-9, FR-10 (logic only), NFR-7, NFR-10. **SPEC:** §3, §4.1, §4.3, §4.4, §11.3.
+
+**Tasks** (test-first)
+- [ ] `core/style/cssValues.ts`: validators and serializers per value kind.
+- [ ] Zod schemas and inferred types: Length, Color, Spacing, styles, the 5 node types, PageSettings, PageDocument.
+- [ ] Injectable `IdGenerator` and `Clock` interfaces.
+- [ ] Component definitions for heading, text, image, button and section: `propsSchema`, `createDefaultProps`, `fields`, `toStyle`. The `toHtml` slot is typed but implemented in P8.
+- [ ] `core/registry.ts` (exhaustive record).
+- [ ] `propsToStyle`.
+- [ ] `checkInvariants` (I1–I6).
+- [ ] `canPlace`, `resolveDrop` placement logic (pure).
+- [ ] Operations: add (including auto-Section), remove, duplicate, move, updateNodeProps, updatePageSettings. Each returns the same reference for a no-op.
+- [ ] Property-style tests: random sequences of operations keep the invariants true.
+
+**Acceptance criteria**
+- Every operation and invariant is covered.
+- Invalid patches are rejected without changing anything.
+- `src/core/**` meets the NFR-7 thresholds.
+- No React, AntD or DOM imports (lint passes).
+
+**Verification:** `npm run test:coverage`, `npm run lint`, `npm run typecheck`
+
+**Evidence:** _not run_
+
+**Review checkpoint:** required.
+
+---
+
+## P3 — Store and undo/redo history
+**Goal:** A Zustand store with the exact history semantics from SPEC §6.2.
+**Delivers:** FR-11, FR-19 (reset semantics), groundwork for NFR-2. **SPEC:** §5, §6.
+
+**Tasks** (test-first)
+- [ ] `core/history/history.ts`: `record`, `undo`, `redo`, `breakCoalescing`; 500 ms sliding window; limit 100; no-op detection.
+- [ ] `state/` vanilla store: slices `history`, `selection`, `ui`, `persistence`, `inspector`; injected `clock` and `ids`.
+- [ ] `applyEdit`, plus the replace actions `loadDocument`, `importDocument`, `resetDocument` (these clear history).
+- [ ] Selection repair after edits, undo and redo.
+- [ ] Dev-only invariant assertion after each edit.
+- [ ] **One test per SPEC §6.2 row**, plus E17 and E18 from SPEC §13.
+
+**Acceptance criteria**
+- All §6.2 rows are tested and passing.
+- Coalescing is verified with fake timers.
+- The 101st edit drops the oldest entry.
+- Selection, UI, autosave and inspector actions never create history entries.
+
+**Verification:** `npm run test:coverage`, `npm run lint`, `npm run typecheck`
+
+**Evidence:** _not run_
+
+**Review checkpoint:** required.
+
+---
+
+## P4 — Persistence, validation pipeline, JSON import/export
+**Goal:** Safe load, save, import and export logic with no possible data loss.
+**Delivers:** FR-15 – FR-18 (logic), NFR-9. **SPEC:** §9.
+
+**Tasks** (test-first)
+- [ ] `StorageAdapter` interface; `MemoryStorageAdapter` (core); `LocalStorageAdapter` (platform) with error classification.
+- [ ] Envelope schema; typed error classes (Parse, TooLarge, Envelope, UnsupportedVersion, Migration, Schema, Invariant, StorageUnavailable, QuotaExceeded).
+- [ ] `loadDocumentFromText`, implementing steps 1–7 in order.
+- [ ] Migration registry. Prove it with a **test-only** v0 → v1 fixture migration.
+- [ ] Startup and recovery decision logic (SPEC §9.4), including the backup-failure branch and the rule never to overwrite the primary key.
+- [ ] Autosave controller: debounce 800 ms, status transitions, quota handling (no retry loop), pause conditions.
+- [ ] Multi-tab detection logic (`storage` event subscription in platform).
+- [ ] JSON export serialization and filename; file reading with a 2 MB limit (platform).
+- [ ] Tests for every pipeline failure path and every row of SPEC §9.4.
+
+**Acceptance criteria**
+- Each failure produces its specific error.
+- Future versions never touch storage.
+- A failed backup leaves the primary key byte-identical.
+- Valid round-trip: export → import gives a deep-equal document.
+
+**Verification:** `npm run test:coverage`, `npm run lint`, `npm run typecheck`
+
+**Evidence:** _not run_
+
+**Review checkpoint:** required.
+
+---
+
+## P5 — Editor UI, properties, page settings, shortcuts
+**Goal:** A usable editor wired to the store and persistence (drag and drop comes in P6).
+**Delivers:** FR-1 – FR-6 (button-based moves), FR-8 – FR-12, FR-15 – FR-19 (UI). **SPEC:** §4.2, §4.5, §5, §7, §8.5, §9.4 – §9.7.
+
+**Tasks**
+- [ ] `EditorLayout` (AntD Layout): library panel, canvas, properties panel, toolbar, status bar.
+- [ ] Exhaustive renderers and icons records; `NodeFrame` (selection outline, node toolbar with move up/down, duplicate, delete).
+- [ ] Click-to-add placement rules (SPEC §8.5).
+- [ ] Property field controls generated from `fields`, with local validation, coalesce keys and blur → `breakCoalescing`.
+- [ ] Page settings form.
+- [ ] Toolbar: undo/redo (with disabled states), delete, duplicate, import/export JSON, reset (confirmation), save status.
+- [ ] `useEditorShortcuts` (SPEC §7), with editable-element and IME guards.
+- [ ] Persistence wiring: load after mount, autosave, recovery and unsupported-version banners, multi-tab banner.
+- [ ] Component tests (Testing Library) for fields, toolbar states, shortcuts and banners.
+- [ ] E2E: US-1, US-2, US-3, US-5, US-6, US-8, US-9, plus an axe smoke check.
+
+**Acceptance criteria**
+- These user stories' acceptance criteria pass in the E2E suite on Chromium: US-1 (click paths), US-2, US-3, US-4 (button moves), US-5, US-6, US-8 and US-9.
+- No `dangerouslySetInnerHTML`.
+
+**Verification:** `npm run verify` (E2E may be limited to chromium in this phase; all browsers in P10)
+
+**Evidence:** _not run_
+
+**Review checkpoint:** required, including a demonstration of the running app.
+
+---
+
+## P6 — Drag and drop
+**Goal:** Pointer and keyboard drag that follows the hierarchy rules, with one history entry per drop.
+**Delivers:** FR-2 (drag from the library), FR-6, FR-7. **SPEC:** §8.
+
+**Tasks**
+- [ ] `DndContext`; root and per-Section `SortableContext`s; `section-body:<id>` droppables for empty Sections.
+- [ ] Sensors (pointer with a 6 px distance, keyboard); drag handle buttons.
+- [ ] Collision detection filtered by the dragged type, plus `resolveDrop`.
+- [ ] `DragOverlay`, an invalid-drop style, custom screen-reader announcements.
+- [ ] Lifecycle: no document change during drag-over; one `applyEdit` on drop; nothing on cancel; undo/redo suppressed while dragging.
+- [ ] E2E: US-4 (keyboard drag in all browsers; at least one pointer drag), and an invalid-drop rejection.
+
+**Acceptance criteria**
+- All US-4 criteria pass.
+- Drop → undo restores the previous order in one step.
+- A cancelled drag leaves history unchanged.
+
+**Verification:** `npm run verify`
+
+**Evidence:** _not run_
+
+**Review checkpoint:** required.
+
+---
+
+## P7 — Responsive preview and preview mode
+**Goal:** Canvas width switching and a chrome-free preview.
+**Delivers:** FR-13, FR-14. **SPEC:** §10.
+
+**Tasks**
+- [ ] Breakpoint selector; fixed-width frame; horizontal scroll (no transform scaling).
+- [ ] Scoped `.aiwb-canvas` base CSS shared with the export base stylesheet.
+- [ ] Preview mode (no `NodeFrame`); Esc to exit, preserving selection and scroll.
+- [ ] Confirm breakpoint and mode changes create no history entries.
+- [ ] E2E: US-7.
+
+**Acceptance criteria:** All US-7 criteria pass; row Sections wrap at 375 px.
+
+**Verification:** `npm run verify`
+
+**Evidence:** _not run_
+
+**Review checkpoint:** required.
+
+---
+
+## P8 — Secure HTML export
+**Goal:** Deterministic, injection-safe standalone HTML.
+**Delivers:** FR-20, NFR-8. **SPEC:** §11.
+
+**Tasks** (test-first)
+- [ ] `escapeText`, `escapeAttr`, `safeUrl` (links and images).
+- [ ] `toHtml` for each component definition; `serializeHtml` (head, base CSS, generated class names, one `<style>`).
+- [ ] Canvas/export parity test: the same `propsToStyle` declarations appear in both.
+- [ ] Payload corpus (SPEC §11.6), with string and jsdom DOM assertions over every user-controlled field.
+- [ ] Snapshot tests: the same document gives identical output.
+- [ ] UI: "Export HTML" button and download (platform).
+- [ ] E2E: US-10; axe on the exported HTML loaded as a page.
+
+**Acceptance criteria**
+- 100% of the payload corpus is neutralized (NFR-8).
+- No `<script>`, no `on*` attributes, no `style=""` in output.
+- US-10 passes.
+
+**Verification:** `npm run verify`
+
+**Evidence:** _not run_
+
+**Review checkpoint:** required, including a security review of the escaping and URL code.
+
+---
+
+## P9 — Inspector
+**Goal:** Rule-based a11y, SEO, design and security analysis behind the provider interface.
+**Delivers:** FR-21, FR-22, FR-23. **SPEC:** §12.
+
+**Tasks** (test-first for rules)
+- [ ] `Issue`, `Rule`, `InspectorProvider` types; `RuleBasedProvider`.
+- [ ] `contrast.ts` (WCAG luminance, alpha compositing, effective background) tested against reference pairs.
+- [ ] The rules in the SPEC §12.3 table, each with positive and negative tests.
+- [ ] Debounced execution (300 ms), `AbortSignal`, stale-result guard.
+- [ ] `InspectorPanel`: grouped by severity; activating an issue selects the node and scrolls it into view.
+- [ ] Document the future LLM provider boundary in code comments only. **No LLM code, no key input.**
+- [ ] E2E: US-11; check for US-12 (no API-key UI or storage).
+
+**Acceptance criteria:** US-11 and US-12 pass; every rule has tests; inspector runs never touch history.
+
+**Verification:** `npm run verify`
+
+**Evidence:** _not run_
+
+**Review checkpoint:** required.
+
+---
+
+## P10 — Hardening: E2E, accessibility, performance, cross-browser
+**Goal:** Prove every NFR with evidence.
+**Delivers:** NFR-1 – NFR-12. **SPEC:** §13, §14.
+
+**Tasks**
+- [ ] Complete the E2E suite (US-1 … US-12) on chromium, firefox and webkit.
+- [ ] Keyboard-only journey test (NFR-5).
+- [ ] axe on the editor (edit and preview) and on the exported HTML (NFR-4).
+- [ ] Performance harness with a seeded 200-node fixture: property-edit and undo/redo p95 (30+ samples), LCP (NFR-1 – NFR-3).
+- [ ] No-network assertion during the core journey (NFR-11).
+- [ ] Edge-case sweep: every SPEC §13 row is covered by a unit, component or E2E test (record which).
+- [ ] Fix any findings. Lowering a threshold is **not** allowed without approval.
+- [ ] `README.md`: setup, scripts, architecture overview, links to docs.
+
+**Acceptance criteria:** Every NFR row in the evidence table has a recorded measured value and status.
+
+**Verification:** `npm run verify`; `npx playwright test tests/e2e/perf.spec.ts tests/e2e/a11y.spec.ts`
+
+**Evidence**
+| NFR | Measured value | Status | Date / environment |
+|---|---|---|---|
+| NFR-1 | — | not yet verified | |
+| NFR-2 | — | not yet verified | |
+| NFR-3 | — | not yet verified | |
+| NFR-4 | — | not yet verified | |
+| NFR-5 | — | not yet verified | |
+| NFR-6 | — | not yet verified | |
+| NFR-7 | — | not yet verified | |
+| NFR-8 | — | not yet verified | |
+| NFR-9 | — | not yet verified | |
+| NFR-10 | — | not yet verified | |
+| NFR-11 | — | not yet verified | |
+| NFR-12 | — | not yet verified | |
+
+**Review checkpoint:** required.
+
+---
+
+## P11 — Deployment and demonstration
+**Goal:** A public, verified deployment and an honest report on the engineering process.
+**Delivers:** production readiness, the learning report, measured AI productivity.
+
+**Tasks** (each external action needs **explicit approval** first)
+- [ ] Production build verification: `npm run build` with no warnings treated as errors; bundle size noted.
+- [ ] GitHub:
+  - create the repository, push and protect `main` (approval)
+  - GitHub Actions CI running `format:check`, `lint`, `typecheck`, `test:coverage`, `build`, and E2E on 3 browsers, with Playwright reports as artifacts
+- [ ] Vercel deployment from GitHub (approval). Confirm the deployed app makes no network calls beyond its own assets.
+- [ ] Re-run the NFR-1 – NFR-4 measurements against the deployed URL and record them.
+- [ ] `docs/learning-report.md`, which summarises:
+  - architecture outcomes
+  - the AI workflow
+  - the ADR retrospective
+  - lessons
+  - **AI productivity measured from the logged per-phase data** (no claims without data)
+- [ ] Demo script (5–7 min): build a page → style → reorder by drag and keyboard → undo/redo → preview breakpoints → inspector fixes → export HTML → reload persistence → show tests and CI.
+
+**Acceptance criteria:** CI is green on `main`; the deployed URL works; the report cites measured data only.
+
+**Verification:** CI run link; deployed URL; `npm run verify` locally
+
+**Evidence:** _not run_
+
+**Review checkpoint:** final human sign-off.
+
+---
+
+## AI productivity log
+Fill this in at the end of each phase. Leave a cell empty rather than estimating after the fact.
+
+| Phase | Est. time | Actual time | Plan/spec iterations | Human corrections | Defects caught (tests / review) | Rework | AI share (qual.) | Notes |
+|---|---|---|---|---|---|---|---|---|
+| P0 | — | _human to fill_ | 3 plan revisions | 8 architectural corrections + 3 scope directives | 0 / 0 (no code) | none | AI drafted all docs; human set scope and corrections | See learning-log §4 |
+| P1 | | | | | | | | |
+| P2 | | | | | | | | |
+| P3 | | | | | | | | |
+| P4 | | | | | | | | |
+| P5 | | | | | | | | |
+| P6 | | | | | | | | |
+| P7 | | | | | | | | |
+| P8 | | | | | | | | |
+| P9 | | | | | | | | |
+| P10 | | | | | | | | |
+| P11 | | | | | | | | |
+
+## Open questions
+| # | Question | Raised | Proposed answer | Status |
+|---|---|---|---|---|
+| Q1 | Scaffold method for P1 (create-next-app via temp directory vs manual) | P0 | create-next-app in a temp directory, then move; strip unused files | Open (decide at P1 start) |
+| Q2 | Next.js / React major versions to pin | P0 | Latest stable at P1 start, confirming AntD and dnd-kit compatibility | Open |
+| Q3 | Should JSON import become undoable in future? | P0 | No for MVP (SPEC §6.2); revisit after P10 | Deferred |
