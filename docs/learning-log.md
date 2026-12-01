@@ -301,6 +301,58 @@ These are recorded as PLAN risks R1–R4.
 - Randomized tests need guards against passing vacuously: count outcomes per operation and assert that each branch occurred.
 - Deep-freezing inputs makes "never mutates its input" a property checked on every call, not just a documented promise.
 
+### P3 — Store and undo/redo history (2026-12-02)
+
+**Approved decisions before implementation** (following the P2 corrective rule, *ask, then implement*). Planning found four questions the documents didn't settle. All four were raised before any code was written, and the human approved the recommended option each time:
+
+| ID | Decision | Rationale |
+|---|---|---|
+| P3-D1 | `persistence` slice moves to P4, `inspector` slice to P9 | Their types (`PersistenceError`, `Issue`) and behavior don't exist yet. Placeholder slices would be speculative abstractions whose shape later phases would have to fit. |
+| P3-D2 | Generator-contract exceptions are rethrown from `applyEdit` with state unchanged | A broken generator is a programmer error. Catching it into store state would hide bugs and add state not in SPEC. Because core operations are pure and throw before returning, "state unchanged" holds automatically, and a test proves it. |
+| P3-D3 | A self-cancelling coalesced burst removes its own history entry | Otherwise the user gets an undo step that visibly does nothing. The check is cheap because unchanged nodes are shared (`deepEqual` returns early on identical references). |
+| P3-D4 | IDs, clock and the invariant flag are injected now; production implementations come in P5 | Nothing in P3 would use them; building them in P5 keeps them next to their only consumer and keeps `state/` free of platform globals. |
+
+**Implementation** (details and evidence in PLAN P3):
+1. **`core/history/history.ts`:** written test-first (red phase confirmed), 19 tests.
+2. **`core/model/selection.ts`:** written test-first, 10 tests.
+3. **`state/editorStore.ts`:** written test-first, 43 tests, one describe block per SPEC §6.2 row.
+4. **Seeded model-based suite:** written *after* the store implementation, so it had no red phase.
+   - It is classified as **supplemental model-based verification**, **not** a test-first implementation cycle.
+   - It counts as evidence because (a) its oracle uses a different formulation from the code under test, (b) guard assertions prove every behaviour class was exercised, and (c) mutation checks across the P3 suites caught every mutant.
+
+**Results:**
+- `npm run verify` exit 0.
+- 391 tests in 19 files.
+- `src/core`: 100% lines, 98.86% branches. `src/state`: 100% lines, 100% branches.
+- No dependency changes, and no new requirements or constraints discovered.
+
+**Process notes (honest record):**
+- **Two test-authoring errors.** The code was correct both times; the tests were wrong.
+  - A selection-repair test expected a fallback to the deleted parent's *sibling*, beyond the SPEC §5.2 chain. The test was corrected to the spec. Extending the chain would be a requirement change, so I didn't propose implementing it.
+  - A store test called `select()` mid-burst. By SPEC §6.2 that breaks coalescing, so the test was really asserting against the spec. The test was fixed.
+- **One test typing error** (a mixed-type `it.each` table), caught by `typecheck`, not by Vitest. This shows why `verify` runs `tsc` on test files too.
+- **Temporary edits:** the randomized-suite counts and the five mutation checks each used a temporary source edit, reverted from a scratchpad backup and then confirmed restored.
+- **No process deviations.** All four decisions were approved before any code was written.
+
+**AI helped with:**
+- **The model-based oracle.** It formulates history as a timeline plus cursor, deliberately different from the stacks it checks, and compares every snapshot by reference. Agreement across 16,000 steps is much stronger evidence than example tests alone.
+- **Counts of exercised behaviour.** They prove the suite actually exercised self-cancelling bursts (301), the 100-entry limit (127 steps) and replacements (181).
+
+**Lessons**
+- When a test fails, first ask whether the **test** matches the spec. Both P3 failures were test bugs. Weakening the implementation to satisfy them would have broken approved behaviour.
+- In a test-only check, "no state change" is easiest to assert by object identity (`store.getState()` before and after) plus a subscriber spy. Identity also proves there were no unnecessary re-renders.
+- Snapshot history plus structural sharing made the self-cancel check cheap: `deepEqual` returns early on shared node references.
+- A model-based test can only be trusted if its oracle doesn't reuse the code under test. Here only `deepEqual` is shared, and it is tested separately.
+
+**Closing review (2026-12-02).** The human asked for a final verification before closing P3. Results are in PLAN P3, "Final closing verification".
+- **Decisions:** P3-D1 to P3-D4 were each checked against the code.
+- **Test corrections:** each of the two is traced to an exact SPEC rule (§5.2 selection chain; §6.2 "Coalescing break" row). Neither was weakened, because the behaviour each one stopped asserting wrongly is asserted correctly in its own dedicated test.
+- **Hygiene:** all temporary changes were confirmed reverted.
+- **Gates:** each re-run with its exit code captured (all 0); dependencies unchanged since `79da956`.
+- **Limitation found, not changed:** a clock moving backwards would still allow coalescing. No requirement covers it, so it's documented rather than implemented, per the *ask, then implement* rule.
+
+**Lesson:** when a test is corrected, the closing evidence should show (1) the spec rule that justifies it and (2) where the behaviour the test previously asserted is now asserted correctly. That is what tells a fix apart from weakening a test.
+
 ---
 
 ## 5. Practical learning outcomes (template per phase)

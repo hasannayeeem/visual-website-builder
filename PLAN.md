@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Current phase | **P2 — Core model and component registry (awaiting human review)** |
+| Current phase | **P3 — Store and undo/redo history (awaiting human review)** |
 | Last updated | 2026-12-02 |
 | Requirements / design | [PRD](./docs/PRD.md) · [SPEC](./docs/SPEC.md) · rules in [AGENTS.md](./AGENTS.md) |
 
@@ -20,8 +20,8 @@
 |---|---|---|---|
 | P0 | Documentation | — | ✅ Done (approved 2026-12-02) |
 | P1 | Project scaffold and tooling | P0 | ✅ Done (approved; commit `eb98738`) |
-| P2 | Core model and component registry | P1 | 🟦 Awaiting review |
-| P3 | Store and undo/redo history | P2 | ⬜ Not started |
+| P2 | Core model and component registry | P1 | ✅ Done (approved; commit `79da956`) |
+| P3 | Store and undo/redo history | P2 | 🟦 Awaiting review |
 | P4 | Persistence, validation pipeline, JSON import/export | P2, P3 | ⬜ Not started |
 | P5 | Editor UI, properties, page settings, shortcuts | P3, P4 | ⬜ Not started |
 | P6 | Drag and drop | P5 | ⬜ Not started |
@@ -282,24 +282,119 @@ The other three only run on documents that break the structural rules. Testing t
 **Goal:** A Zustand store with the exact history semantics from SPEC §6.2.
 **Delivers:** FR-11, FR-19 (reset semantics), groundwork for NFR-2. **SPEC:** §5, §6.
 
+**Approved decisions (human, 2026-12-02)**
+| ID | Decision | Docs |
+|---|---|---|
+| P3-D1 | P3 builds the `history`, `selection` and `ui` slices. `persistence` moves to P4 and `inspector` to P9, each with its own "never records history" tests. | SPEC §5.1; PLAN P4, P9 |
+| P3-D2 | If the ID generator breaks its contract inside `applyEdit`, the exception is rethrown with all state unchanged, and tests prove it. User-facing failures are returned as `Result` errors. | SPEC §5.2 |
+| P3-D3 | A self-cancelling coalesced burst removes only its own history entry and resets coalescing; other entries are kept | SPEC §6.1, §6.2 |
+| P3-D4 | `createEditorStore` takes `ids`, `clock` and `assertInvariants` as required options. The production implementations come in P5. | SPEC §5.2; PLAN P5 |
+
 **Tasks** (test-first)
-- [ ] `core/history/history.ts`: `record`, `undo`, `redo`, `breakCoalescing`; 500 ms sliding window; limit 100; no-op detection.
-- [ ] `state/` vanilla store: slices `history`, `selection`, `ui`, `persistence`, `inspector`; injected `clock` and `ids`.
-- [ ] `applyEdit`, plus the replace actions `loadDocument`, `importDocument`, `resetDocument` (these clear history).
-- [ ] Selection repair after edits, undo and redo.
-- [ ] Dev-only invariant assertion after each edit.
-- [ ] **Integration consideration from P2 (I-4):** core operations throw only when an `IdGenerator` breaks its contract. `applyEdit` must decide and test how such an exception is handled (e.g. leave state and history unchanged, surface or log the error), without catching or masking user-facing `Result` errors. The production generator (`crypto.randomUUID` wrapper) lives outside `core/`.
-- [ ] **One test per SPEC §6.2 row**, plus E17 and E18 from SPEC §13.
+- [x] `core/history/history.ts`: `record`, `undo`, `redo`, `breakCoalescing`; 500 ms sliding window; limit 100; no-op detection; self-cancelling burst (P3-D3).
+- [x] `core/model/selection.ts`: pure `repairSelection` (next sibling → previous sibling → parent Section → null).
+- [x] `state/editorStore.ts` (vanilla store): slices `history`, `selection` and `ui` (P3-D1); injected `ids`, `clock` and `assertInvariants` (P3-D4).
+- [x] `applyEdit`, plus the replace actions `loadDocument`, `importDocument`, `resetDocument` (these clear history).
+- [x] Selection repair after edits, undo and redo; created nodes are selected after add and duplicate.
+- [x] Dev-only invariant assertion after each edit and each replace, applied before any state change (injected `assertInvariants`).
+- [x] **Integration consideration from P2 (I-4), decided as P3-D2:** `applyEdit` rethrows generator-contract exceptions with all state unchanged, and returns user-facing `Result` errors without throwing.
+- [x] **One test per SPEC §6.2 row**, plus E17 and E18 from SPEC §13 (also E1 and E2).
+- [x] Seeded model-based randomized suite (`state/editorStore.property.test.ts`).
 
 **Acceptance criteria**
 - All §6.2 rows are tested and passing.
 - Coalescing is verified with fake timers.
 - The 101st edit drops the oldest entry.
-- Selection, UI, autosave and inspector actions never create history entries.
+- Selection and UI actions never create history entries. Autosave (P4) and inspector (P9) actions are verified in those phases (P3-D1).
 
 **Verification:** `npm run test:coverage`, `npm run lint`, `npm run typecheck`
 
-**Evidence:** _not run_
+**Evidence** (2026-12-02; macOS 13.5 arm64; Node 24.22.3)
+| Check | Command | Result |
+|---|---|---|
+| Full regression | `npm run verify`, complete unfiltered output | ✅ **exit code 0** (`VERIFY_EXIT_CODE=0`): format:check, lint, typecheck, test:coverage, build and E2E (3/3 browsers) all passed |
+| Tests | `npm run test:coverage` | ✅ 19 files, **391** tests (P2 baseline: 318 in 15 files; +73: history 19, selection 10, store 43, store randomized 1) |
+| `src/core` coverage (NFR-7) | from `coverage/coverage-summary.json` | ✅ lines **100%** (337/337), branches **98.86%** (260/263); 25 files |
+| `src/state` coverage | same | ✅ lines **100%** (51/51), branches **100%** (32/32) |
+| New modules | same | ✅ `history.ts`, `selection.ts` and `editorStore.ts`: 100% lines and 100% branches each |
+| Overall | same | ✅ lines 100% (391/391), branches 98.98% (292/295) |
+| Lint and types (NFR-10, NFR-12) | `npm run lint`, `npm run typecheck` | ✅ 0 errors, 0 warnings |
+| Whitespace | `git diff --check`, plus the same check on untracked files | ✅ exit 0; no trailing whitespace, conflict markers or missing final newlines |
+| Dependencies | `git diff --quiet HEAD -- package.json package-lock.json` | ✅ unchanged |
+| Boundaries | grep for React, AntD, Next, non-vanilla zustand, DOM or platform globals in non-test `src/core` and `src/state` | ✅ only comment text matched. `state/` imports only `@/core/*` and `zustand/vanilla`; lint enforces it. |
+| Scope | grep for persistence, inspector slice, `safeUrl`, `toHtml`, `resolveDrop`, `randomUUID` in the new source | ✅ none. The only match is `ui.inspectorOpen`, the SPEC §5.1 panel flag in the approved `ui` slice. |
+
+**Randomized model-based suite** (40 seeds × 400 steps, against an independent timeline-and-cursor oracle, comparing every snapshot by reference). Counts from one instrumented run, with the print removed afterwards:
+- edits: 5,311 pushed, 99 merged, **301 self-cancelled bursts**
+- **127 steps at the 100-entry limit**
+- undo 1,651, redo 198
+- 181 replacements (import, load or reset)
+- 3,462 failed edits, each with no state change
+
+Every behaviour is also guarded by an exercised-at-least-once assertion.
+
+**Mutation checks** (each mutant applied, tested, then reverted from a scratchpad backup):
+| Mutant | Tests failing |
+|---|---|
+| Coalescing boundary `<=` changed to `<` | 4 |
+| Self-cancel disabled | 3 |
+| History limit removed | 3 |
+| Store no-op guard removed | 1 |
+| `select` no longer breaks coalescing | 2 |
+
+After restoring, 63/63 pass.
+
+**Acceptance criteria → evidence**
+| Criterion | Evidence |
+|---|---|
+| All §6.2 rows are tested and passing | `editorStore.test.ts` has a describe block per row: recorded edits (6 operation kinds), coalescing, coalescing breaks (blur/`breakCoalescing`, selection, structural operation, undo/redo), drag and drop, selection, UI, load, import, reset, self-cancelling burst, failed/no-op/throwing edits, history limit and redo clearing. All pass. |
+| Coalescing is verified with fake timers | `vi.useFakeTimers()` with the injected clock reading `Date.now()`: a merge at exactly 500 ms, a new entry at 501 ms, and the sliding window. `history.test.ts` checks the same boundary with explicit timestamps. |
+| The 101st edit drops the oldest entry | Store test: after 101 edits `past.length === 100`, 100 undos reach the document after edit 1 (not the initial one), and a 101st undo does nothing. `history.test.ts` checks the same. |
+| Selection and UI actions never create history entries | Store tests: the history object stays identical after select, deselect, `setBreakpoint`, `setMode` and `toggleInspector` |
+
+**History and selection edge cases verified**
+- E1 (delete selected), E2 (undo restores at the original index, redo removes again), E17 (two fields give two entries), E18 (101st edit).
+- A self-cancelling burst keeps an unrelated earlier entry.
+- A failed edit doesn't break an active burst.
+- A broken ID generator and a dev invariant violation are both rethrown, with state identical and no subscriber notification.
+- No-op edits cause no `setState` (subscriber not called).
+- Created nodes are selected; in an empty document the leaf, not the auto-created Section, is selected.
+- Selection is repaired after undoing an add; unknown and repeated `select` calls are ignored.
+- Replace actions clear history, selection and coalescing; invalid replacement documents are rejected without changing state.
+
+**Uncovered branches:** none in P3 code. The 3 remaining uncovered branches are the P2 defensive branches in `operations.ts` and `queries.ts`. They were reviewed and approved in P2 and are unchanged.
+
+**Implementation notes (inside the approved plan; no new requirements)**
+- `History<T>` is generic over the snapshot type, so its tests use plain objects. The store uses `History<PageDocument>`.
+- `applyEdit` tells a `Created` result apart from a `PageDocument` by own `document` and `nodeId` keys. A `PageDocument` never has those keys (strict schema).
+- `select` ignores unknown IDs and re-selecting the same node: no state change, no coalescing break. This matches the approved plan.
+
+**Test classification:**
+- `history.test.ts`, `selection.test.ts` and `editorStore.test.ts` are test-first implementation cycles: tests were written first and seen failing with "Cannot find module" before the implementation existed.
+- `editorStore.property.test.ts` is **supplemental model-based verification**, written *after* the store implementation. It is **not** a test-first cycle and had no red phase. Its fault-detection ability is shown indirectly: it exercised every behaviour class at least once (guard assertions), and the mutation checks above caught every mutant across the P3 suites.
+
+**Final closing verification (2026-12-02, after human review)**
+| Item | Result |
+|---|---|
+| P3-D1 implemented as approved | ✅ `EditorState` data keys are only `history`, `selection` and `ui`. No persistence or inspector slice, types or actions (grep). |
+| P3-D2 implemented as approved | ✅ `applyEdit` calls the operation before any `set`, and the dev assertion runs before `commit`. There are no `try`/`catch` statements in `editorStore.ts`, `history.ts` or `selection.ts`, so exceptions propagate. User-facing failures return `Result` (tests "a failed Result…" and "invalid placement…"). |
+| P3-D3 implemented as approved | ✅ The only self-cancel branch is in `record`'s merge path. It pops `past`'s top entry, restores that reference and resets `coalesce`. Tests prove an unrelated earlier entry is kept and that ordinary non-merged edits are unaffected. |
+| P3-D4 implemented as approved | ✅ `EditorStoreOptions` requires `ids`, `clock`, `assertInvariants` and `initialDocument`, with no defaults. There are no `randomUUID`, `Date.now`, `process.env` or `NODE_ENV` reads in the store. |
+| Test correction 1 (`selection.test.ts`) | ✅ Supported by **SPEC §5.2**: "Selection repair … falls back to next sibling → previous sibling → parent Section → null". With the leaf's siblings and parent all gone, the spec gives `null`. The original expectation (the deleted parent's sibling `s3`) went beyond the spec. **Not weakened:** it still asserts an exact value, and the parent-Section fallback keeps its own passing test ("falls back to the parent section when no sibling remains"). |
+| Test correction 2 (`editorStore.test.ts`) | ✅ Supported by **SPEC §6.2**, "Coalescing break" row: "Field blur, **selection change**, …". The test called `select()` mid-burst and so contradicted the spec. Moving `select()` before the burst keeps the test's purpose (a failed edit doesn't break a burst). **Not weakened:** "selection breaks coalescing" is asserted positively in its own test (row "coalescing breaks › selection change"). |
+| Failed, no-op and throwing edits | ✅ 5 tests assert `store.getState()` identity before and after, plus a subscriber spy with zero calls: invalid props, invalid placement, no-op, broken ID generator, dev invariant violation |
+| Self-cancelling bursts | ✅ `history.test.ts` (3 tests) and the store row test: the unrelated entry is kept and only the burst's entry is removed. The oracle suite has 301 occurrences. |
+| Undo/redo selection | ✅ Kept if the node exists, repaired if it's gone; E1 and E2; checked after every one of 16,000 randomized steps |
+| 500 ms boundary and 100-step limit | ✅ Fake timers: 500 ms merges, 501 ms doesn't; sliding window. 101st edit: `past.length === 100`, the oldest reachable state is after edit 1, and a further undo does nothing. |
+| Temporary changes restored | ✅ No `MUTANT`, `SEEN_COUNTS`, `console.log`/`warn` or `if (false)` markers in `src/`. The P3 scratchpad backups (`mut.bak`, `prop.bak`) were deleted. No `*.bak`, `*.orig`, `*.tmp`, `*.log`, `*.rej`, `*~` or `.DS_Store` in the repo. Generated output (`coverage/`, `.next/`, `playwright-report/`, `test-results/`, `tsconfig.tsbuildinfo`, `next-env.d.ts`) is git-ignored. The scratchpad files from P1/P2 sit outside the repository. |
+| Quality gates (exit codes) | ✅ `npm run test:coverage` **0** · `npm run lint` **0** · `npm run typecheck` **0** · `npm run verify` **0** (full unfiltered output reviewed) · `git diff --check` **0** |
+| Dependencies | ✅ `git diff --quiet 79da956 -- package.json package-lock.json`: exit **0** (unchanged) |
+| Results | ✅ 391 tests in 19 files. `src/core`: lines 100% (337/337), branches 98.86% (260/263). `src/state`: lines 100% (51/51), branches 100% (32/32). Overall: lines 100%, branches 98.98% (292/295). |
+
+**Remaining limitations**
+- Coalescing merges by comparing `now - coalesce.at ≤ 500` from the injected clock, exactly as SPEC §6.1 says. If the clock moved backwards (e.g. a system clock change), the elapsed time would be negative and still merge. This was observed, not changed. It is harmless within one burst, and no requirement covers it.
+- Store behaviour is verified only at the state level. UI integration (P5), drag lifecycle (P6), persistence-slice and inspector-slice history isolation (P4, P9) and NFR-2 latency (P10) are still to be verified in their phases.
+- `applyEdit` trusts its `operation` closure to be a pure core operation. Misuse is caught only by the dev-only invariant assertion; `assertInvariants` is off in production.
 
 **Review checkpoint:** required.
 
@@ -316,6 +411,7 @@ The other three only run on documents that break the structural rules. Testing t
 - [ ] Migration registry. Prove it with a **test-only** v0 → v1 fixture migration.
 - [ ] Startup and recovery decision logic (SPEC §9.4), including the backup-failure branch and the rule never to overwrite the primary key.
 - [ ] Autosave controller: debounce 800 ms, status transitions, quota handling (no retry loop), pause conditions.
+- [ ] Store `persistence` slice (SPEC §5.1; moved here by P3-D1), with tests that its actions never create history entries.
 - [ ] Multi-tab detection logic (`storage` event subscription in platform).
 - [ ] JSON export serialization and filename; file reading with a 2 MB limit (platform).
 - [ ] Tests for every pipeline failure path and every row of SPEC §9.4.
@@ -348,6 +444,7 @@ The other three only run on documents that break the structural rules. Testing t
 - [ ] Toolbar: undo/redo (with disabled states), delete, duplicate, import/export JSON, reset (confirmation), save status.
 - [ ] `useEditorShortcuts` (SPEC §7), with editable-element and IME guards.
 - [ ] Persistence wiring: load after mount, autosave, recovery and unsupported-version banners, multi-tab banner.
+- [ ] Production store dependencies (P3-D4): a `crypto.randomUUID` `IdGenerator` and a `Date.now` `Clock` in `src/platform/` (tested), plus the `assertInvariants` flag from `NODE_ENV`, wired where the store is created. Also a UI error boundary for exceptions `applyEdit` rethrows (P3-D2).
 - [ ] Component tests (Testing Library) for fields, toolbar states, shortcuts and banners.
 - [ ] E2E: US-1, US-2, US-3, US-5, US-6, US-8, US-9, plus an axe smoke check.
 
@@ -445,6 +542,7 @@ The other three only run on documents that break the structural rules. Testing t
 - [ ] `contrast.ts` (WCAG luminance, alpha compositing, effective background) tested against reference pairs.
 - [ ] The rules in the SPEC §12.3 table, each with positive and negative tests.
 - [ ] Debounced execution (300 ms), `AbortSignal`, stale-result guard.
+- [ ] Store `inspector` slice (SPEC §5.1; moved here by P3-D1), with tests that inspector runs never create history entries.
 - [ ] `InspectorPanel`: grouped by severity; activating an issue selects the node and scrolls it into view.
 - [ ] Document the future LLM provider boundary in code comments only. **No LLM code, no key input.**
 - [ ] E2E: US-11; check for US-12 (no API-key UI or storage).
@@ -534,7 +632,7 @@ Fill this in at the end of each phase. Leave a cell empty rather than estimating
 | P0 | | | 3 plan revisions | 8 architectural corrections + 3 scope directives | 0 / 0 (no code) | none | AI drafted all docs; human set scope and corrections | Time not measured. See learning-log §4. |
 | P1 | | | 0 | 0 (4 decisions given up front) | 6 environment/version incompatibilities caught by engine/peer checks and the Playwright installer | 1 reinstall (Playwright 1.65.1 → 1.57.0) | AI did all setup and verification; human set the decisions | Time not measured. See learning-log §4. |
 | P2 | | | 1 (plan → 4 clarifications D1–D4) | 0 during implementation | The red phase (tests failing first) was confirmed in all 4 cycles. Writing the tests exposed 1 design gap: reserved node IDs (I-1). 1 lint warning. The randomized suite found no defects. | Prettier reformat; 1 lint fix | AI wrote tests and implementation; human approved the plan and D1–D4 | Time not measured |
-| P3 | | | | | | | | |
+| P3 | | | 1 (plan → 4 decisions P3-D1 to P3-D4, approved before coding) | 0 during implementation | Red phase confirmed for history, selection and store. 2 test-authoring errors and 1 test typing error caught by the test run or typecheck and fixed in the tests; 0 implementation defects found by the oracle or mutation checks | Prettier reformat | AI wrote tests and implementation; human approved the plan and decisions | Time not measured |
 | P4 | | | | | | | | |
 | P5 | | | | | | | | |
 | P6 | | | | | | | | |

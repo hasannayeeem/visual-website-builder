@@ -1,0 +1,181 @@
+import { createStore, type StoreApi } from 'zustand/vanilla';
+import {
+  breakCoalescing,
+  createHistory,
+  record,
+  redo,
+  undo,
+  type History,
+} from '@/core/history/history';
+import type { Clock, IdGenerator } from '@/core/ids';
+import { createEmptyDocument } from '@/core/model/factory';
+import { checkInvariants } from '@/core/model/invariants';
+import type { Created, OperationResult } from '@/core/model/operations';
+import { getNode } from '@/core/model/queries';
+import type { NodeId, PageDocument } from '@/core/model/schema';
+import { repairSelection } from '@/core/model/selection';
+
+/**
+ * Editor store (SPEC §5). Slices: history, selection and ui (P3-D1).
+ * All domain logic lives in pure core modules; the store only sequences them.
+ */
+
+export type Breakpoint = 'desktop' | 'tablet' | 'mobile';
+export type EditorMode = 'edit' | 'preview';
+
+/** A document edit: a pure core operation applied to the current document. */
+export type EditOperation<T extends PageDocument | Created> = (
+  document: PageDocument,
+  ids: IdGenerator,
+) => OperationResult<T>;
+
+export type EditOptions = { readonly coalesceKey?: string };
+
+export type EditorState = {
+  readonly history: History<PageDocument>;
+  readonly selection: { readonly selectedId: NodeId | null };
+  readonly ui: {
+    readonly breakpoint: Breakpoint;
+    readonly mode: EditorMode;
+    readonly inspectorOpen: boolean;
+  };
+
+  /** The single entry point for user-initiated document edits (SPEC §5.2). */
+  applyEdit<T extends PageDocument | Created>(
+    operation: EditOperation<T>,
+    options?: EditOptions,
+  ): OperationResult<T>;
+  undo(): void;
+  redo(): void;
+  breakCoalescing(): void;
+  select(id: NodeId | null): void;
+  setBreakpoint(breakpoint: Breakpoint): void;
+  setMode(mode: EditorMode): void;
+  toggleInspector(): void;
+  /** Replace actions: set the document and clear history and selection (SPEC §6.2). */
+  loadDocument(document: PageDocument): void;
+  importDocument(document: PageDocument): void;
+  resetDocument(): void;
+};
+
+/** Injected dependencies (P3-D4); production implementations are provided in P5. */
+export type EditorStoreOptions = {
+  readonly ids: IdGenerator;
+  readonly clock: Clock;
+  /** Dev-only structural check after every document change (SPEC §3.3). */
+  readonly assertInvariants: boolean;
+  readonly initialDocument: PageDocument;
+};
+
+export type EditorStore = StoreApi<EditorState>;
+
+const isCreated = (value: PageDocument | Created): value is Created =>
+  Object.hasOwn(value, 'document') && Object.hasOwn(value, 'nodeId');
+
+export function createEditorStore(options: EditorStoreOptions): EditorStore {
+  const { ids, clock } = options;
+
+  /** Throws before any state change when the dev-only assertion is enabled. */
+  const assertValid = (document: PageDocument): void => {
+    if (!options.assertInvariants) return;
+    const violations = checkInvariants(document);
+    if (violations.length > 0) {
+      const detail = violations.map((v) => `${v.code}: ${v.message}`).join('; ');
+      throw new Error(`Document invariant violation: ${detail}`);
+    }
+  };
+
+  assertValid(options.initialDocument);
+
+  return createStore<EditorState>()((set, get) => {
+    /** Applies a new history and repairs (or sets) the selection in one update. */
+    const commit = (history: History<PageDocument>, selectedId?: NodeId | null): void => {
+      const state = get();
+      const nextSelectedId =
+        selectedId === undefined
+          ? repairSelection(state.history.present, history.present, state.selection.selectedId)
+          : selectedId;
+      set({
+        history,
+        selection:
+          nextSelectedId === state.selection.selectedId
+            ? state.selection
+            : { selectedId: nextSelectedId },
+      });
+    };
+
+    const replace = (document: PageDocument): void => {
+      assertValid(document);
+      set({ history: createHistory(document), selection: { selectedId: null } });
+    };
+
+    const updateUi = (patch: Partial<EditorState['ui']>): void => {
+      const { ui } = get();
+      const changed = (Object.keys(patch) as (keyof EditorState['ui'])[]).some(
+        (key) => patch[key] !== ui[key],
+      );
+      if (changed) set({ ui: { ...ui, ...patch } });
+    };
+
+    return {
+      history: createHistory(options.initialDocument),
+      selection: { selectedId: null },
+      ui: { breakpoint: 'desktop', mode: 'edit', inspectorOpen: false },
+
+      applyEdit(operation, editOptions) {
+        const state = get();
+        // A throw here (broken IdGenerator contract) propagates before any state change (P3-D2).
+        const result = operation(state.history.present, ids);
+        if (!result.ok) return result;
+
+        const created = isCreated(result.value);
+        const document = created
+          ? (result.value as Created).document
+          : (result.value as PageDocument);
+        if (document === state.history.present) return result; // no-op: no history, no update
+
+        assertValid(document);
+        const history = record(state.history, document, {
+          coalesceKey: editOptions?.coalesceKey,
+          now: clock.now(),
+        });
+        commit(history, created ? (result.value as Created).nodeId : undefined);
+        return result;
+      },
+
+      undo() {
+        const { history } = get();
+        const next = undo(history);
+        if (next !== history) commit(next);
+      },
+
+      redo() {
+        const { history } = get();
+        const next = redo(history);
+        if (next !== history) commit(next);
+      },
+
+      breakCoalescing() {
+        const { history } = get();
+        const next = breakCoalescing(history);
+        if (next !== history) set({ history: next });
+      },
+
+      select(id) {
+        const { history, selection } = get();
+        if (id === selection.selectedId) return;
+        if (id !== null && !getNode(history.present, id)) return;
+        // A selection change breaks coalescing (SPEC §6.2).
+        set({ selection: { selectedId: id }, history: breakCoalescing(history) });
+      },
+
+      setBreakpoint: (breakpoint) => updateUi({ breakpoint }),
+      setMode: (mode) => updateUi({ mode }),
+      toggleInspector: () => updateUi({ inspectorOpen: !get().ui.inspectorOpen }),
+
+      loadDocument: replace,
+      importDocument: replace,
+      resetDocument: () => replace(createEmptyDocument(ids)),
+    };
+  });
+}

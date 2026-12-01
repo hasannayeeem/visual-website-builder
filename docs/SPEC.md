@@ -257,12 +257,20 @@ type EditorState = {
 ```
 The current document is always `history.present`.
 
+**Slice phasing (approved P3-D1):** P3 implements the `history`, `selection` and `ui` slices. The `persistence` slice is added in P4 and the `inspector` slice in P9, each with its own tests showing that its actions never create history entries. No placeholder types or slices are created early.
+
 ### 5.2 Actions
 - **Document edits** go through one entry point: `applyEdit(operation, options?: { coalesceKey?: string })`. It runs the pure operation, records history (§6), then fixes selection. Every user-initiated document change uses it (enforced by code review and tests). There is no other way to set `present`, apart from the replace actions below.
 - **Replace actions:** `loadDocument(doc)` (startup), `importDocument(doc)` and `resetDocument()`. These set `present` and clear history (§6.2).
 - **Non-document actions:** `select`, `setBreakpoint`, `setMode`, `toggleInspector`, persistence status setters and `undo`/`redo`.
 - **Selection repair** after any document change: if `selectedId` no longer exists, it falls back to next sibling → previous sibling → parent Section → null (PRD US-3).
 - **Dependencies** such as `clock.now()` and `ids.next()` are injected when the store is created, so tests are deterministic.
+  - **Approved P3-D4:** `createEditorStore` takes `ids`, `clock` and `assertInvariants` as required options. The production implementations (a `crypto.randomUUID` ID generator, a `Date.now` clock, and the dev-only flag derived from `NODE_ENV`) are built in P5, where the store is first created. Neither `core/` nor `state/` reads platform globals.
+- **Failure handling in `applyEdit`** (approved P3-D2):
+  - A failed `Result` (`ok: false`) is returned to the caller and leaves the **entire** store state unchanged (document, history, coalescing, selection).
+  - A no-op (`ok` with the same document reference) also leaves state unchanged, without even a `setState` call.
+  - If the operation **throws** (a broken `IdGenerator` contract, SPEC §3.4) or the dev-only invariant assertion fails, the exception is **rethrown** without touching state. In P5 it reaches a UI error boundary.
+  - User-facing validation failures are always returned as `Result` errors, never thrown.
 - **Selectors** use shallow equality. Components subscribe to the smallest slice they need (e.g. one node by ID). This supports NFR-1.
 
 No `immer`: operations do structural sharing by hand (ADR-002 rationale: fewer dependencies, explicit sharing).
@@ -282,6 +290,10 @@ undo(h): History        redo(h): History        breakCoalescing(h): History
 - Otherwise `present` is pushed onto `past` and `future` is cleared.
 - `past` is capped at **100** entries; the oldest entries are dropped first.
 - `undo` and `redo` move snapshots between the stacks and reset `coalesce` to `null`.
+- **Self-cancelling burst (approved P3-D3):** after a coalesced merge, if the new `present` deep-equals the snapshot on top of `past`, the burst changed nothing overall.
+  - That top snapshot (the burst's **own** entry) is popped and becomes `present` again, which keeps the original object identity, and `coalesce` is reset to `null`.
+  - Every other entry in `past` stays as it was. `future`, already cleared when the burst started, is not restored.
+  - Only a coalesced merge can trigger this. An ordinary edit that happens to restore an earlier state stays a normal undo step.
 
 **Why snapshots rather than the command pattern:** with structural sharing (§3.2) each snapshot costs only the changed path, roughly O(depth), not O(document). Snapshots can't produce inverse-operation bugs, they work for every operation automatically, and they are easy to test. The memory cost (100 × changed paths) is acceptable for documents of a few hundred nodes. Command or patch history stays possible if collaboration is ever needed (ADR-002).
 
@@ -297,6 +309,8 @@ undo(h): History        redo(h): History        breakCoalescing(h): History
 | Startup load from storage | Sets the initial `present`; history starts **empty** |
 | JSON import | Confirmation dialog → replaces `present`, **clears** history (not undoable) |
 | Reset / new document | Confirmation dialog → replaces `present`, **clears** history (not undoable) |
+| Self-cancelling coalesced burst (e.g. type a character, then delete it within the window) | The burst's own entry is **removed** and coalescing resets; other entries are kept (§6.1, P3-D3) |
+| Failed or no-op edit, or an operation that throws | **No state change at all** (§5.2, P3-D2) |
 | Autosave and inspector runs | **No effect** on history |
 | Invalid edit (rejected by schema or `canPlace`) | **Not recorded**; document unchanged |
 | History limit | 100 undo steps. A new edit clears the redo stack. |
