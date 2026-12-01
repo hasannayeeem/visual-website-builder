@@ -131,6 +131,15 @@ type PageDocument = { page: PageSettings; rootIds: NodeId[]; nodes: Record<NodeI
 type PersistedEnvelope = { schemaVersion: 1; savedAt: string /* ISO */; document: PageDocument };
 ```
 
+**Node IDs (approved I-1, 2026-12-02):**
+- A `NodeId` must match `^[A-Za-z0-9_-]{1,128}$`: 1–128 characters from ASCII letters, digits, `_` and `-`. UUIDs from `crypto.randomUUID()` qualify.
+- `__proto__`, `constructor` and `prototype` are rejected, even though they match the pattern.
+- Lookups use own-property checks only (`Object.hasOwn`), so an ID can never resolve to an inherited `Object.prototype` member.
+- **Implications for P4 JSON import:**
+  - Imported documents whose node IDs (record keys, `id` fields, `rootIds` or `children`) break this rule are rejected at pipeline step 5 (`SchemaError`) with the offending path. IDs are **not** rewritten or repaired automatically.
+  - A key that passes the schema but differs from its node's `id` is caught at step 6 (invariant I5).
+  - P4 error messages must name the invalid ID. Tests must include reserved-name and invalid-character IDs in imported files.
+
 **Why lengths are structured objects:** values like `{value, unit}` are validated per part and then rendered as CSS. No free-form CSS string ever reaches the output (§11.3).
 
 **Text limits:** Heading and Button text max 500 characters; Text max 10,000; URLs max 2,048; alt max 500.
@@ -151,18 +160,28 @@ Nodes are stored flat in `nodes`; order comes from `rootIds` and `SectionNode.ch
 | I6 | Only `section` nodes have `children`, which follows from the schema. |
 
 ### 3.4 Operations (pure)
-`core/model/operations.ts`. Each operation is `(doc, args) → Result<PageDocument, OperationError>`. It never mutates its input, and it returns the **same reference** when nothing changed, so a no-op edit records no history.
+`core/model/operations.ts`. Each operation is `(doc, args) → Result<PageDocument, OperationError>`, except the creating operations: `addNode` and `duplicateNode` return `Result<{ document: PageDocument; nodeId: NodeId }, OperationError>`, so the caller can select the created node (US-1, US-3). Operations never mutate their input, and they return the **same reference** when nothing changed, so a no-op edit records no history.
 
 | Operation | Notes |
 |---|---|
-| `addNode(doc, type, placement, ids)` | Uses the factory defaults. Adding a leaf with no Section creates a Section too, as one operation. |
+| `addNode(doc, type, placement, ids)` | Uses the factory defaults. A leaf placed at the root (`parentId: null`) is valid **only when the document has no Sections**. The operation then atomically creates a Section at the root and the leaf inside it, and `nodeId` is the **leaf's** ID. If Sections exist, a root leaf placement is `INVALID_PLACEMENT`. |
 | `removeNode(doc, id)` | Removing a Section removes its children. |
-| `duplicateNode(doc, id, ids)` | Deep-copies a Section's children with new IDs and inserts after the original. |
+| `duplicateNode(doc, id, ids)` | Deep-copies a Section's children with new IDs and inserts after the original. `nodeId` is the copy's ID (the copied Section for a Section). |
 | `moveNode(doc, id, placement)` | Validated with `canPlace`. Moves to the same position are no-ops. |
 | `updateNodeProps(doc, id, patch)` | Validated against the type's props schema; an invalid patch gives an error and leaves `doc` unchanged. |
 | `updatePageSettings(doc, patch)` | Validated against `PageSettingsSchema`. |
 
-`Placement = { parentId: NodeId | null; index: number }` (`null` = root).
+`Placement = { parentId: NodeId | null; index: number }` (`null` = root). For moves, `index` refers to the target list **after** the node has been removed from its current position.
+
+**Patch semantics** (`updateNodeProps`, `updatePageSettings`; approved I-2):
+- Plain objects, including null-prototype objects, are merged recursively. Other values replace. An explicit `undefined` deletes an optional key.
+- The merged result is validated with the strict schema.
+- The keys `__proto__`, `constructor` and `prototype` are rejected **at every depth** of the patch, giving `INVALID_PROPS` / `INVALID_PAGE_SETTINGS` with a `Forbidden key` issue at the full path. The document is unchanged.
+
+**ID generator contract** (approved I-4):
+- A generator that returns an existing, repeated, malformed or reserved ID is a broken internal contract, so the operation **throws**. Every such check runs before any document is returned, so no partial result can escape and the input is never mutated (operations are pure).
+- All user-facing validation failures (placement, props, page settings, not found) return `Result` errors and never throw.
+- How the store handles these exceptions is a P3 integration concern (PLAN P3).
 
 `canPlace(doc, nodeType, placement): boolean` is the single hierarchy rule shared by operations, DnD (§8) and the move buttons. Sections may only be placed at the root; leaves only in a Section.
 
@@ -180,12 +199,16 @@ interface ComponentDefinition<T extends ComponentType> {
   createDefaultProps(): PropsOf<T>;
   fields: PropertyField[];               // metadata that drives the properties panel
   toStyle(props: PropsOf<T>): CssDeclarations;  // via shared propsToStyle (§4.4)
-  toHtml(node: NodeOf<T>, ctx: SerializeContext): string;   // implemented in P8 (§11)
+  toHtml(node: NodeOf<T>, ctx: SerializeContext): string;   // added to the interface in P8 (§11)
 }
 export const registry: { [K in ComponentType]: ComponentDefinition<K> };
 ```
+**Phasing (approved 2026-12-02):** `toHtml` is not part of the interface before P8. It is added together with its implementation and security tests, rather than as a stub or optional member.
+
 `PropertyField` is pure metadata, for example:
-`{ key: 'style.fontSize', group: 'typography', kind: 'length', label: 'Font size', units: ['px','rem'], min: 8, max: 160 }`.
+`{ key: 'style.fontSize', group: 'typography', kind: 'length', label: 'Font size', spec: 'fontSize', optional: true }`.
+- Length and spacing fields refer to a **named length spec** (approved I-3). Allowed units and ranges come from the single `LENGTH_SPECS` table in `core/style/cssValues.ts`, which also drives the Zod schemas and the CSS serializers.
+- Registry consistency tests check that every field's metadata agrees with its schema (`core/registry.test.ts`). Those tests must be kept.
 Field kinds: `text`, `textarea`, `select`, `number`, `length`, `color`, `spacing`, `boolean`, `url`.
 
 ### 4.2 UI side (React)
@@ -312,7 +335,7 @@ An "editable element" is any `input`, `textarea`, `select` or `[contenteditable]
 - Drag starts only from the node's drag handle (an accessible button labelled "Drag <type>").
 
 ### 8.3 Validation and collision
-- `resolveDrop(doc, active, over) → Placement | null` is pure and lives in `core/model/placement.ts`. It uses `canPlace`.
+- `resolveDrop(doc, active, over) → Placement | null` is pure and lives in `core/model/placement.ts`. It uses `canPlace`. It is built in **P6**, once the real dnd-kit inputs are known; P2 provides only `canPlace`.
 - Collision detection is filtered by the type being dragged: Section drags only consider root Sections; leaf drags only consider leaves and Section bodies.
 - When `resolveDrop` returns `null`, the overlay shows a "not allowed" style, and dropping does nothing.
 
@@ -585,7 +608,7 @@ The preferred design, when approved:
 | E1 | Delete the selected node | Selection repair (§5.2) | US-3 |
 | E2 | Undo restores a deleted node | Node returns at its original index; selection kept or repaired | §6.2 |
 | E3 | Delete the last Section | Document becomes empty; empty-canvas state with an "Add section" call to action | FR-4 |
-| E4 | Add a leaf with no Sections | One operation creates Section + leaf; one history entry | §8.5 |
+| E4 | Add a leaf with no Sections | One atomic operation creates Section + leaf, returns the leaf's ID, one history entry | §3.4, §8.5 |
 | E5 | Drop a Section into a Section, or a leaf at the root | Rejected by `canPlace`; no change; no history | §8.3 |
 | E6 | Drop onto the same position | No-op; no history | §3.4 |
 | E7 | Undo/redo shortcut during a drag | Ignored | §8.4 |

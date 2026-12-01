@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Current phase | **P1 — Project scaffold and tooling (awaiting human review)** |
+| Current phase | **P2 — Core model and component registry (awaiting human review)** |
 | Last updated | 2026-12-02 |
 | Requirements / design | [PRD](./docs/PRD.md) · [SPEC](./docs/SPEC.md) · rules in [AGENTS.md](./AGENTS.md) |
 
@@ -19,8 +19,8 @@
 | Phase | Title | Depends on | Status |
 |---|---|---|---|
 | P0 | Documentation | — | ✅ Done (approved 2026-12-02) |
-| P1 | Project scaffold and tooling | P0 | 🟦 Awaiting review |
-| P2 | Core model and component registry | P1 | ⬜ Not started |
+| P1 | Project scaffold and tooling | P0 | ✅ Done (approved; commit `eb98738`) |
+| P2 | Core model and component registry | P1 | 🟦 Awaiting review |
 | P3 | Store and undo/redo history | P2 | ⬜ Not started |
 | P4 | Persistence, validation pipeline, JSON import/export | P2, P3 | ⬜ Not started |
 | P5 | Editor UI, properties, page settings, shortcuts | P3, P4 | ⬜ Not started |
@@ -174,17 +174,26 @@ Status legend: ⬜ Not started · 🟨 In progress · 🟦 Awaiting review · �
 **Goal:** A pure, fully tested domain model.
 **Delivers:** FR-1, FR-4, FR-5, FR-6, FR-7, FR-8, FR-9, FR-10 (logic only), NFR-7, NFR-10. **SPEC:** §3, §4.1, §4.3, §4.4, §11.3.
 
-**Tasks** (test-first)
-- [ ] `core/style/cssValues.ts`: validators and serializers per value kind.
-- [ ] Zod schemas and inferred types: Length, Color, Spacing, styles, the 5 node types, PageSettings, PageDocument.
-- [ ] Injectable `IdGenerator` and `Clock` interfaces.
-- [ ] Component definitions for heading, text, image, button and section: `propsSchema`, `createDefaultProps`, `fields`, `toStyle`. The `toHtml` slot is typed but implemented in P8.
-- [ ] `core/registry.ts` (exhaustive record).
-- [ ] `propsToStyle`.
-- [ ] `checkInvariants` (I1–I6).
-- [ ] `canPlace`, `resolveDrop` placement logic (pure).
-- [ ] Operations: add (including auto-Section), remove, duplicate, move, updateNodeProps, updatePageSettings. Each returns the same reference for a no-op.
-- [ ] Property-style tests: random sequences of operations keep the invariants true.
+**Approved clarifications (human, 2026-12-02)**
+| ID | Decision | Docs |
+|---|---|---|
+| D1 | `toHtml` is left out of `ComponentDefinition` until P8; no stub, no optional member | SPEC §4.1; PLAN P8 |
+| D2 | `resolveDrop` moves to P6; P2 builds only `canPlace` | SPEC §8.3; PLAN P6 |
+| D3 | `addNode` and `duplicateNode` return `Result<{ document, nodeId }, OperationError>` | SPEC §3.4 |
+| D4 | A leaf at the root is valid only in a document with no Sections. A Section and the leaf are then created atomically, and the leaf's ID is returned. Otherwise the result is `INVALID_PLACEMENT`. | SPEC §3.4, §13 E4 |
+
+**Tasks** (test-first: each module's tests were written and seen failing before its implementation)
+- [x] `core/style/cssValues.ts`: the single table of length specs, font stacks and enums, plus serializers per value kind (each returns `string | null`).
+- [x] Zod schemas and inferred types: `model/primitives.ts` (Length per spec, Color, Spacing, TextStyle, BoxStyle) and `model/schema.ts` (5 node types, union, PageSettings, PageDocument). Text limits live in `model/limits.ts`.
+- [x] Injectable `IdGenerator` and `Clock` interfaces (`core/ids.ts`; interfaces only).
+- [x] Component definitions in `core/components/<type>/definition.ts`: `propsSchema`, `createDefaultProps`, `fields`, `toStyle`. Shared style fields are in `components/styleFields.ts`. No `toHtml` (D1).
+- [x] `core/registry.ts`: exhaustive `Registry` type, so a missing type is a compile error.
+- [x] `style/styleMapping.ts` (the shared props → CSS mapping) and `style/propsToStyle.ts` (node dispatch).
+- [x] `model/invariants.ts`: `checkInvariants` with codes for I1–I6.
+- [x] `model/placement.ts`: `canPlace`. `resolveDrop` was moved to P6 (D2).
+- [x] `model/operations.ts`: `addNode` (with the atomic auto-Section, D4), `removeNode`, `duplicateNode`, `moveNode`, `updateNodeProps`, `updatePageSettings`. All return `Result`, add and duplicate return `{ document, nodeId }` (D3), and no-ops return the same reference.
+  - Supporting modules: `model/queries.ts`, `model/equality.ts`, `model/errors.ts`, `model/factory.ts`.
+- [x] Seeded randomized sequences (`operations.property.test.ts`): 200 seeds × 60 steps, using a mulberry32 PRNG fixture (no new dependency).
 
 **Acceptance criteria**
 - Every operation and invariant is covered.
@@ -194,7 +203,76 @@ Status legend: ⬜ Not started · 🟨 In progress · 🟦 Awaiting review · �
 
 **Verification:** `npm run test:coverage`, `npm run lint`, `npm run typecheck`
 
-**Evidence:** _not run_
+**Evidence** (2026-12-02; macOS 13.5 arm64; Node 24.22.3)
+| Check | Command | Result |
+|---|---|---|
+| Full regression (final, after review fixes) | `npm run verify`, complete unfiltered output | ✅ **exit code 0** (captured as `VERIFY_EXIT_CODE=0`): format:check, lint, typecheck, test:coverage, build and E2E (3/3 browsers) all passed |
+| Unit tests | `npm run test:coverage` | ✅ 15 files, **318** tests passed (295 at first completion, plus 23 review-verification tests) |
+| `src/core` coverage (NFR-7: ≥ 90% lines, ≥ 85% branches) | computed from `coverage/coverage-summary.json`, 23 core files | ✅ lines **100%** (307/307), branches **98.67%** (222/225), statements 99.45% (361/363), functions 100% (96/96) |
+| Overall coverage (NFR-7: ≥ 75% lines) | same run | ✅ lines 100% (310/310), branches 98.66% (222/225) |
+| Whitespace | `git diff --check` (tracked files) plus the same check on untracked files | ✅ exit 0; no trailing whitespace, conflict markers or missing final newlines |
+| Lint and boundaries (NFR-10, NFR-12) | `npm run lint` | ✅ 0 errors, 0 warnings. Core layer rules apply to all new files: no React, AntD, zustand, DOM globals or `Date.now`. |
+| Types (NFR-12) | `npm run typecheck` | ✅ 0 errors |
+| Formatting | `npm run format:check` | ✅ clean |
+| Scope check | grep `src/` for `toHtml`, `safeUrl`, `resolveDrop`, `localStorage`, `zustand`, `schemaVersion`, `applyEdit`, `undo` (non-test files) | ✅ only a doc comment about D1; no P3+ work |
+
+Uncovered branches: 4 defensive branches. Three are in `operations.ts`: an internal guard that throws if a parent isn't a Section, and skipping a missing child or orphan, which only occurs in invariant-violating documents. The fourth is in `queries.ts`: skipping a non-section root.
+
+**Acceptance criteria → evidence**
+| Criterion | Evidence |
+|---|---|
+| Every operation and invariant is covered | `operations.test.ts`: success, error and no-op cases for all 6 operations. `invariants.test.ts`: one isolated test per violation code (I1–I6, 10 codes). Plus the randomized suite, which asserts every operation both succeeded and failed at least once and that the D4 path ran. |
+| Invalid patches are rejected without changing anything | `updateNodeProps` / `updatePageSettings` tests cover invalid values, unknown keys, required fields cleared, wrong types, cross-type props, arrays, non-objects and prototype-pollution keys. All inputs are deep-frozen; the randomized suite compares the serialized input before and after every step. |
+| `src/core/**` meets the NFR-7 thresholds | 100% lines and 98.22% branches (above) |
+| No React, AntD or DOM imports (lint passes) | Lint clean with the P1 boundary rules |
+
+**SPEC §13 edge cases covered in P2:**
+- E3: deleting the last Section
+- E4: auto-Section (D4)
+- E5: invalid drops at the operation level
+- E6: same-position move is a no-op
+- E21: duplicating a 50-child Section
+
+**Implementation decisions**: all **approved by the human on 2026-12-02**, with clarifications:
+- I-1: SPEC §3.1 updated, including the P4 import implications.
+- I-2: dangerous keys verified at every supported depth.
+- I-3: registry consistency tests kept.
+- I-4: throwing is only for broken generator contracts; the atomicity is verified; store handling moves to P3.
+- I-5: the contrast result is recorded without claiming application compliance.
+
+| ID | Decision | Rationale |
+|---|---|---|
+| I-1 | `NodeIdSchema` is restricted to `^[A-Za-z0-9_-]{1,128}$`, and the names `__proto__`, `constructor` and `prototype` are rejected | SPEC §3.1 only said `string`. IDs come from UUIDs, but imported documents could carry arbitrary keys. The restriction prevents prototype-pollution and key-collision bugs, and keeps IDs safe as attribute values. `getNode` uses own-property lookup only. |
+| I-2 | `updateNodeProps` / `updatePageSettings` reject the patch keys `__proto__`, `constructor` and `prototype` | Patches will come from UI and imported data; merging such keys could pollute prototypes |
+| I-3 | Length fields in `PropertyField` reference a spec name (`spec: 'fontSize'`) instead of inline units/min/max (SPEC §4.1 example) | One source for ranges (`LENGTH_SPECS`); the registry test proves the metadata and the schema agree |
+| I-4 | A colliding or malformed ID from the `IdGenerator` throws instead of returning an error | It's a programmer or environment error (AGENTS.md §6). It is tested. |
+| I-5 | Defaults: Heading h2 "Heading"; Text "Text", line height 1.5; Button white on `#0958d9`; Image 100% width; Section column, 16px gap, 24px padding; page title "Untitled page", lang `en` | From the approved P2 plan. **Button contrast:** a hand calculation with the WCAG 2.x relative-luminance formula gives about 6.2:1 for `#ffffff` on `#0958d9`, above the 4.5:1 AA threshold for normal text. This covers **only that one default colour pair**: it was not tool-verified and is **not** evidence of application accessibility compliance. NFR-4 stays "not yet verified" until the axe checks in P10, and P9's `contrast.ts` will verify the pair by test. |
+
+**Process deviation (recorded at the human's request):** I-1 (the node ID restriction) was implemented and tested **before** explicit approval. It was flagged afterwards rather than raised first. It has since been approved. **Rule from now on:** any change that adds or alters a requirement, schema constraint or documented behavior must be raised and approved **before** it is implemented (AGENTS.md §8 items 3–4), even when it looks like obvious hardening found mid-task.
+
+**Final review (2026-12-02)**
+| Item | Result |
+|---|---|
+| Dangerous keys at every supported path depth (I-2) | ✅ 12 cases (3 keys × depths props, `style`, `style.padding`, `style.padding.top`) give `INVALID_PROPS` with a `Forbidden key` issue at the full path; the document is unchanged and `Object.prototype` is not polluted. Page settings (a flat object) are tested at the top level for all 3 keys. **Mutation check:** with the guard removed, 17 tests failed; with the original restored, all passed. |
+| Generator failures are atomic (I-4) | ✅ Colliding, malformed and reserved IDs on `addNode`; failures partway through a Section duplicate (2nd ID, and a repeated already-drawn ID); the D4 path's leaf colliding with its section. Each throws and the input's serialization is unchanged. User-facing failures were confirmed to return `Result` errors and not throw. |
+| D1: no `toHtml` | ✅ `ComponentDefinition` has no `toHtml` member; the only mention is the D1 doc comment |
+| D2: no `resolveDrop` | ✅ not present in `src/`; `canPlace` is the only placement rule |
+| D3: created ID returned | ✅ `addNode` / `duplicateNode` return `Result<{ document, nodeId }, OperationError>`; tested |
+| D4: atomic auto-Section | ✅ the leaf's ID is returned; there are exactly 2 nodes; non-empty or non-zero-index root leaf placements are rejected; the randomized suite exercised the path |
+| Scope | ✅ no store, history, persistence, export, `safeUrl`, `resolveDrop`, UI or P3+ code in `src/` |
+| Boundaries | ✅ every new file is in `src/core/` and imports only `zod` and core modules (lint-enforced) |
+| Dependencies | ✅ `package.json` and `package-lock.json` unchanged since `eb98738` (`git diff --quiet`) |
+| Temporary files | ✅ none in the repo. The mutation-check backup was kept in the scratchpad and deleted. `coverage/` and other generated output are git-ignored. |
+
+**Uncovered branches (4), reviewed; no tests added only to reach 100%:**
+| Location | Branch | Why it stays uncovered |
+|---|---|---|
+| `operations.ts` `withList` | throw when the parent isn't a Section | Unreachable through the public API: insertions follow `canPlace` (a Section parent is required) and removals follow `locate` (only returns Section parents). It's an internal assertion. |
+| `operations.ts` `duplicateNode` | skipping a child ID missing from `nodes` | Only possible in a document breaking invariant I2. Valid documents are guaranteed by the P4 validation pipeline. |
+| `queries.ts` `locate` | skipping a root entry that isn't a Section | Only possible in a document breaking invariant I1 |
+| `operations.ts` `isPlainObject` | `proto === null` arm | **Now covered.** It's a real supported input (null-prototype patch objects), not an invariant-violation path, so it got a behavioral test as part of the I-2 verification. |
+
+The other three only run on documents that break the structural rules. Testing them would mean asserting behavior on inputs that the operations' preconditions exclude, which is the artificial coverage the human ruled out.
 
 **Review checkpoint:** required.
 
@@ -210,6 +288,7 @@ Status legend: ⬜ Not started · 🟨 In progress · 🟦 Awaiting review · �
 - [ ] `applyEdit`, plus the replace actions `loadDocument`, `importDocument`, `resetDocument` (these clear history).
 - [ ] Selection repair after edits, undo and redo.
 - [ ] Dev-only invariant assertion after each edit.
+- [ ] **Integration consideration from P2 (I-4):** core operations throw only when an `IdGenerator` breaks its contract. `applyEdit` must decide and test how such an exception is handled (e.g. leave state and history unchanged, surface or log the error), without catching or masking user-facing `Result` errors. The production generator (`crypto.randomUUID` wrapper) lives outside `core/`.
 - [ ] **One test per SPEC §6.2 row**, plus E17 and E18 from SPEC §13.
 
 **Acceptance criteria**
@@ -240,6 +319,7 @@ Status legend: ⬜ Not started · 🟨 In progress · 🟦 Awaiting review · �
 - [ ] Multi-tab detection logic (`storage` event subscription in platform).
 - [ ] JSON export serialization and filename; file reading with a 2 MB limit (platform).
 - [ ] Tests for every pipeline failure path and every row of SPEC §9.4.
+- [ ] Node ID rules on import (SPEC §3.1, approved I-1): fixtures with invalid-character, over-length and reserved IDs (`__proto__`, `constructor`, `prototype`) in record keys, `id`, `rootIds` and `children` are rejected with a message naming the ID. No automatic ID rewriting.
 
 **Acceptance criteria**
 - Each failure produces its specific error.
@@ -290,7 +370,8 @@ Status legend: ⬜ Not started · 🟨 In progress · 🟦 Awaiting review · �
 **Tasks**
 - [ ] `DndContext`; root and per-Section `SortableContext`s; `section-body:<id>` droppables for empty Sections.
 - [ ] Sensors (pointer with a 6 px distance, keyboard); drag handle buttons.
-- [ ] Collision detection filtered by the dragged type, plus `resolveDrop`.
+- [ ] Collision detection filtered by the dragged type.
+- [ ] `resolveDrop` in `core/model/placement.ts` (pure, test-first, built on `canPlace`; moved here from P2 by decision D2).
 - [ ] `DragOverlay`, an invalid-drop style, custom screen-reader announcements.
 - [ ] Lifecycle: no document change during drag-over; one `applyEdit` on drop; nothing on cancel; undo/redo suppressed while dragging.
 - [ ] E2E: US-4 (keyboard drag in all browsers; at least one pointer drag), and an invalid-drop rejection.
@@ -335,7 +416,7 @@ Status legend: ⬜ Not started · 🟨 In progress · 🟦 Awaiting review · �
 
 **Tasks** (test-first)
 - [ ] `escapeText`, `escapeAttr`, `safeUrl` (links and images).
-- [ ] `toHtml` for each component definition; `serializeHtml` (head, base CSS, generated class names, one `<style>`).
+- [ ] Add `toHtml` to `ComponentDefinition` (decision D1) and implement it for each component definition; `serializeHtml` (head, base CSS, generated class names, one `<style>`).
 - [ ] Canvas/export parity test: the same `propsToStyle` declarations appear in both.
 - [ ] Payload corpus (SPEC §11.6), with string and jsdom DOM assertions over every user-controlled field.
 - [ ] Snapshot tests: the same document gives identical output.
@@ -452,7 +533,7 @@ Fill this in at the end of each phase. Leave a cell empty rather than estimating
 |---|---|---|---|---|---|---|---|---|
 | P0 | | | 3 plan revisions | 8 architectural corrections + 3 scope directives | 0 / 0 (no code) | none | AI drafted all docs; human set scope and corrections | Time not measured. See learning-log §4. |
 | P1 | | | 0 | 0 (4 decisions given up front) | 6 environment/version incompatibilities caught by engine/peer checks and the Playwright installer | 1 reinstall (Playwright 1.65.1 → 1.57.0) | AI did all setup and verification; human set the decisions | Time not measured. See learning-log §4. |
-| P2 | | | | | | | | |
+| P2 | | | 1 (plan → 4 clarifications D1–D4) | 0 during implementation | The red phase (tests failing first) was confirmed in all 4 cycles. Writing the tests exposed 1 design gap: reserved node IDs (I-1). 1 lint warning. The randomized suite found no defects. | Prettier reformat; 1 lint fix | AI wrote tests and implementation; human approved the plan and D1–D4 | Time not measured |
 | P3 | | | | | | | | |
 | P4 | | | | | | | | |
 | P5 | | | | | | | | |
