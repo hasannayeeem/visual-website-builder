@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Current phase | **P5 — Editor UI, properties, page settings, shortcuts (implemented; awaiting human review)** |
+| Current phase | **P5 complete** (approved and committed as `a7255af`). **P6 — Drag and drop:** not started; its start needs human approval (AGENTS.md §8). |
 | Last updated | 2026-12-07 |
 | Requirements / design | [PRD](./docs/PRD.md) · [SPEC](./docs/SPEC.md) · rules in [AGENTS.md](./AGENTS.md) |
 
@@ -23,7 +23,7 @@
 | P2 | Core model and component registry | P1 | ✅ Done (approved; commit `79da956`) |
 | P3 | Store and undo/redo history | P2 | ✅ Done (approved; commit `cbd1ac6`) |
 | P4 | Persistence, validation pipeline, JSON import/export | P2, P3 | ✅ Done (approved 2026-12-07) |
-| P5 | Editor UI, properties, page settings, shortcuts | P3, P4 | 🟨 Implemented, awaiting review |
+| P5 | Editor UI, properties, page settings, shortcuts | P3, P4 | ✅ Done (approved 2026-12-07; commit `a7255af`) |
 | P6 | Drag and drop | P5 | ⬜ Not started |
 | P7 | Responsive preview and preview mode | P5 | ⬜ Not started |
 | P8 | Secure HTML export | P2 (core), P5 (UI trigger) | ⬜ Not started |
@@ -747,6 +747,11 @@ Reviewed every P5 change against PRD, SPEC, PLAN, ADRs and R1–R7, looking for 
 - **Lint:** the guard first used `console[level]`, which the project's `no-console` rule rejects. It was rewritten to name `console.error`/`console.warn` explicitly, with no suppression.
 
 **Review checkpoint:** required, including a demonstration of the running app (instructions in the P5 final report).
+
+**Status: completed, reviewed and approved (human, 2026-12-07); committed as `a7255af`** ("Complete Phase 5 editor UI, properties, shortcuts, and persistence wiring"; 60 files; not pushed).
+- **Review path:** implementation report → final self-review (2 findings fixed test-first) → acceptance of TD-1 → manual browser review (antd deprecation finding corrected, test guard added) → approval → commit.
+- **Final verification before the commit:** `npm run verify` exit 0 (784/784 tests, E2E 69/69 on Chromium, Firefox and WebKit); `git diff --cached --check` exit 0. The evidence above is unchanged.
+- **Carried forward:** TD-1 (ADR-011, reassess at P10) and the remaining limitations listed above.
 
 ---
 

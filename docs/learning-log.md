@@ -490,6 +490,8 @@ Checking those against SPEC found one more conflict: SPEC §7 says Esc deselects
 - **Re-read the SPEC sections a phase cites before declaring it done.** The task list in PLAN was paraphrased from SPEC and dropped "and properties panel"; tests written from the task list couldn't catch that.
 - **AI assistance:** fast at generating the component, test and E2E scaffolding from the SPEC and refinements; it misjudged library behaviour several times (AntD's hidden listbox, animation leftovers in jsdom, timer interactions), each caught by running the tests rather than by reasoning.
 
+**Final approval (human, 2026-12-07):** Phase 5 was reviewed (implementation report, final self-review, manual browser review), approved and committed as `a7255af` ("Complete Phase 5 editor UI, properties, shortcuts, and persistence wiring"; not pushed). The approval covers decisions P5-D1 to P5-D5, requirements R1–R7, the two self-review fixes, the manual-review antd correction with its test guard, and technical debt TD-1 (ADR-011). The productivity row in PLAN has no time figures because time was not measured.
+
 ---
 
 ## 5. Practical learning outcomes (template per phase)
