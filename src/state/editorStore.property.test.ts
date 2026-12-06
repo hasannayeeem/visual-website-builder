@@ -249,5 +249,7 @@ describe('editor store: seeded model-based sequences', () => {
     for (const [name, count] of Object.entries(seen)) {
       expect(count, `${name} never exercised`).toBeGreaterThan(0);
     }
-  });
+    // Explicit timeout: a deterministic 16,000-step run takes ~2.5 s alone, but can exceed
+    // Vitest's 5 s default under coverage while other heavy suites run in parallel (P4).
+  }, 30_000);
 });

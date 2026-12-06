@@ -251,7 +251,8 @@ type EditorState = {
   ui:          { breakpoint: 'desktop'|'tablet'|'mobile'; mode: 'edit'|'preview';
                  inspectorOpen: boolean };
   persistence: { status: 'idle'|'dirty'|'saving'|'saved'|'error'|'disabled';
-                 error: PersistenceError | null; externalChange: boolean };
+                 error: PersistenceError | null; externalChange: boolean;
+                 notice: PersistenceNotice | null };   // notice: approved P4-D3
   inspector:   { issues: Issue[]; running: boolean; forDocument: PageDocument | null };
 };
 ```
@@ -384,14 +385,26 @@ interface StorageAdapter {
   read(key: string): Result<string | null, StorageUnavailableError>;
   write(key: string, value: string): Result<void, StorageUnavailableError | QuotaExceededError>;
   remove(key: string): Result<void, StorageUnavailableError>;
+  keys(): Result<string[], StorageUnavailableError>;   // approved P4-D2
 }
 ```
+**Errors (approved P4-D4):**
+- `PersistenceError` is a discriminated union of plain objects (`{ kind: 'parse' | 'tooLarge' | 'envelope' | 'unsupportedVersion' | 'migration' | 'schema' | 'invariant' | 'storageUnavailable' | 'quotaExceeded' | 'notFound' | 'fileRead', message, … }`), returned inside `Result`. These are not `Error` subclasses.
+- Messages are plain text. Echoed values are shown as bounded previews (truncated, with control and bidi characters escaped). They are safe to render as text, never as HTML.
 - `MemoryStorageAdapter` lives in `core/persistence/` and is used by tests.
 - `LocalStorageAdapter` lives in `platform/`. It wraps every call in try/catch, because access can throw in privacy modes, and it classifies quota errors.
 
 **Keys:**
 - primary: `aiwb:document`
-- backups: `aiwb:document:backup:<ISO timestamp>` (at most 3 kept; the oldest are removed only after a new backup succeeds)
+- backups: `aiwb:document:backup:<ISO timestamp>[-n]`
+
+**Backup rules (approved P4-D2, P4-D6, P4-D7):**
+- **Write and verify first:** a backup is written and read back to confirm it before any recovery proceeds. If writing or verifying fails, it counts as "backup failed" and the primary key stays byte-for-byte unchanged.
+- **No overwrites:** if the timestamped key already exists, a numeric suffix (`-1`, `-2`, …) is added. An existing key is never overwritten.
+- **Reuse identical data:** if an existing backup already holds exactly the same raw text, its key is reused and nothing new is written (P4-D7).
+- **App-owned keys only:** only keys starting with `aiwb:document:backup:` count as backups. Other keys are never read for this purpose and never removed.
+- **Never deleted automatically (P4-D6):** "3" is a reported threshold. The `recovered` notice includes the backup count, and the user can remove backups explicitly (UI in P5). The retention limit never causes recovery data to be lost.
+- **Enumeration failures:** if `keys()` fails, the backup itself can still succeed; only the count is reported as unknown.
 
 ### 9.2 Envelope
 ```ts
@@ -399,6 +412,9 @@ const EnvelopeSchema = z.object({ schemaVersion: z.number().int().min(1), savedA
                                    document: z.unknown() });
 ```
 The version lives in the envelope so it can be read **before** the document shape is known.
+- **Envelope strictness (approved M2):** the envelope is **non-strict**, so unknown envelope fields are dropped. The `document` inside it is validated with the **strict** schemas.
+- `document` must be present. `savedAt` is always written as an ISO string, but is optional when reading.
+- Production `CURRENT_SCHEMA_VERSION` is **1**.
 
 ### 9.3 Validation pipeline (shared by startup load and JSON import)
 `loadDocumentFromText(raw: string): LoadResult` is pure, in `core/persistence/pipeline.ts`.
@@ -415,7 +431,14 @@ The version lives in the envelope so it can be read **before** the document shap
 
 Only after step 7 does the store replace `present` (and clear history, §6.2).
 
-- **Migrations:** a migration registry maps `fromVersion → { fromSchema, migrate }`. With only v1 existing, the mechanism is proven by tests using a **test-only** v0 fixture migration.
+- **Migrations (approved P4-D1):**
+  - The pipeline takes a version configuration: the current version, the current schema, legacy schemas per version, and step migrations `vN → vN+1`.
+  - The production configuration is version 1 with no migrations.
+  - The mechanism is proven by tests that inject a **hypothetical v2** configuration with a test-only v1 → v2 migration. The envelope still requires `schemaVersion ≥ 1`.
+  - A migration that throws becomes a `migration` error, because corrupt data must never crash the app (NFR-9).
+- **Size limit (approved M1):** for imports, the limit is **2 MB measured in UTF-8 bytes** (2,097,152). Exactly the limit is accepted, one byte over is rejected. The platform also checks `File.size` before reading. Startup loads from storage have **no** size limit (a known limitation; browsers cap localStorage themselves).
+- **Duplicate raw JSON keys (approved M4):** `JSON.parse` keeps the last of duplicate object keys, and this is not detected (a known limitation). Our exporter never writes duplicate keys. Duplicate node IDs in arrays, and every other invariant violation, are still rejected at step 6.
+- **Rejected values in messages (approved M5):** error messages name the offending path, and show the offending value (e.g. an invalid node ID) as a bounded preview.
 - **Unknown fields:** schemas are `strict` for node props, so typos are not accepted silently. Unknown component types fail at step 5 through the discriminated union.
 
 ### 9.4 Startup and recovery
@@ -426,18 +449,47 @@ Only after step 7 does the store replace `present` (and clear history, §6.2).
 | `UnsupportedVersionError` | **Do not touch storage.** Start blank; autosave `disabled`; a banner explains the problem and offers "Download stored data" (the raw text). Autosave is re-enabled only after an explicit "Discard stored data and start fresh" confirmation. |
 | Any other failure (steps 1, 2, 4, 5, 6) | Try to write the raw text to a backup key. **If the backup succeeds:** a banner says "Recovered: your previous data was invalid and was backed up", with a download option, and autosave is enabled. **If the backup fails** (quota or unavailable): the primary key is left unchanged, autosave is `disabled`, and the banner offers "Download stored data" plus an explicit "Reset storage" confirmation. **The original data is never lost without explicit user consent.** |
 
+**Consent for destructive actions (approved P4-D5):**
+- Nothing automatic ever overwrites, migrates or removes stored data that could not be loaded. Autosave stays paused while the `unsupportedVersion` or `backupFailed` notice is active.
+- Only two explicit, user-confirmed actions may remove the primary key:
+  - "Discard stored data and start fresh" (unsupported version)
+  - "Reset storage" (backup failed)
+- P4 provides these actions; P5 provides the confirmation UI. A failed removal leaves autosave disabled and reports the error.
+
+**Notices (approved P4-D3):** `PersistenceNotice` is one of:
+- `storageUnavailable`
+- `unsupportedVersion { version, supported }`
+- `recovered { backupKey, backupCount | null, error }`
+- `backupFailed { error, storageError }`
+
+When notices are set, replaced and cleared:
+- They are **set** only by startup.
+- `storageUnavailable` lasts for the session.
+- `unsupportedVersion` and `backupFailed` are **cleared** only by their consent action succeeding.
+- `recovered` is cleared by an explicit dismiss.
+- A newer startup outcome **replaces** any existing notice.
+- Import failures never set a notice or `error`: they are returned to the caller.
+- "Download stored data" reads the raw text again from the primary or backup key, and returns `notFound` or `storageUnavailable` errors instead of throwing.
+
 ### 9.5 Autosave
 - Subscribes to `history.present` changes and debounces them by **800 ms** (status `dirty` → `saving` → `saved`).
 - Writes `PersistedEnvelope` JSON to the primary key.
 - If the write fails with a quota error: status `error`, and the document stays in memory. One retry happens on the next edit; it never retries in a loop.
 - Paused while `persistence.status === 'disabled'` or `externalChange === true`.
+- **No stale saves:**
+  - A save always writes the document that is current when it runs, never a captured older one.
+  - Loading from storage (startup or "Load newer version") cancels any pending save and marks the result `saved` without writing.
+  - Import and reset reschedule a save of the new document.
+- **Only document changes save:** persistence-only state updates (status, error, notice, `externalChange`) never trigger a save, and never create history entries.
 
 ### 9.6 Multi-tab
 - `platform/` subscribes to the `storage` event for the primary key. When another tab writes it, set `externalChange = true` and pause autosave.
 - A banner offers "Load newer version" (runs the pipeline, confirms, replaces the document and clears history) or "Keep mine" (resumes autosave, which overwrites the other tab's data, and the user is told so).
 
 ### 9.7 JSON file import/export
-- **Export:** pretty-printed `PersistedEnvelope`, filename `<slug(title)|page>-<yyyyMMdd-HHmm>.json`, downloaded via Blob in `platform/`.
+- **Export:** pretty-printed `PersistedEnvelope`, filename `<slug(title)|page>-<yyyyMMdd-HHmm>.json`, downloaded via Blob in `platform/` (the download helper is built in P5 with its button).
+  - **Filename (approved M3):** the timestamp is in **UTC**. The slug keeps only lower-case ASCII letters, digits and single hyphens, is at most 50 characters, and falls back to `page`, so the name is safe on any filesystem.
+  - Export followed by import gives a deep-equal document.
 - **Import:** `<input type="file" accept="application/json,.json">`, read as text in `platform/`, then the §9.3 pipeline, then a confirmation dialog (it warns that history will be cleared). On success the document is replaced and history cleared; on failure a specific error message is shown and nothing changes.
 
 ---

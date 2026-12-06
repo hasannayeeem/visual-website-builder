@@ -14,11 +14,21 @@ import type { Created, OperationResult } from '@/core/model/operations';
 import { getNode } from '@/core/model/queries';
 import type { NodeId, PageDocument } from '@/core/model/schema';
 import { repairSelection } from '@/core/model/selection';
+import type { PersistenceError } from '@/core/persistence/errors';
+import type { PersistenceNotice, PersistenceStatus } from '@/core/persistence/startup';
 
 /**
- * Editor store (SPEC §5). Slices: history, selection and ui (P3-D1).
+ * Editor store (SPEC §5). Slices: history, selection, ui (P3-D1) and persistence (P4).
  * All domain logic lives in pure core modules; the store only sequences them.
  */
+
+/** Persistence slice (SPEC §5.1, P4-D3). Never part of undo/redo history. */
+export type PersistenceState = {
+  readonly status: PersistenceStatus;
+  readonly error: PersistenceError | null;
+  readonly externalChange: boolean;
+  readonly notice: PersistenceNotice | null;
+};
 
 export type Breakpoint = 'desktop' | 'tablet' | 'mobile';
 export type EditorMode = 'edit' | 'preview';
@@ -39,6 +49,7 @@ export type EditorState = {
     readonly mode: EditorMode;
     readonly inspectorOpen: boolean;
   };
+  readonly persistence: PersistenceState;
 
   /** The single entry point for user-initiated document edits (SPEC §5.2). */
   applyEdit<T extends PageDocument | Created>(
@@ -56,6 +67,8 @@ export type EditorState = {
   loadDocument(document: PageDocument): void;
   importDocument(document: PageDocument): void;
   resetDocument(): void;
+  /** Updates only the persistence slice; never touches history (SPEC §9.5). */
+  setPersistence(patch: Partial<PersistenceState>): void;
 };
 
 /** Injected dependencies (P3-D4); production implementations are provided in P5. */
@@ -121,6 +134,7 @@ export function createEditorStore(options: EditorStoreOptions): EditorStore {
       history: createHistory(options.initialDocument),
       selection: { selectedId: null },
       ui: { breakpoint: 'desktop', mode: 'edit', inspectorOpen: false },
+      persistence: { status: 'idle', error: null, externalChange: false, notice: null },
 
       applyEdit(operation, editOptions) {
         const state = get();
@@ -176,6 +190,14 @@ export function createEditorStore(options: EditorStoreOptions): EditorStore {
       loadDocument: replace,
       importDocument: replace,
       resetDocument: () => replace(createEmptyDocument(ids)),
+
+      setPersistence(patch) {
+        const { persistence } = get();
+        const changed = (Object.keys(patch) as (keyof PersistenceState)[]).some(
+          (key) => patch[key] !== persistence[key],
+        );
+        if (changed) set({ persistence: { ...persistence, ...patch } });
+      },
     };
   });
 }

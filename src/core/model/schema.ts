@@ -15,7 +15,11 @@ import { TEXT_LIMITS } from './limits';
 /** UUIDs and test IDs; restricted charset keeps IDs safe as keys and attribute values. */
 export const NODE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 /** Object.prototype-sensitive names are never valid IDs (defense against prototype pollution). */
-const RESERVED_NODE_IDS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+export const RESERVED_NODE_IDS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
 export const NodeIdSchema = z
   .string()
   .regex(NODE_ID_PATTERN, 'Invalid node ID')

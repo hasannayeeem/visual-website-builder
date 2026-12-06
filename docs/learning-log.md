@@ -353,6 +353,73 @@ These are recorded as PLAN risks R1–R4.
 
 **Lesson:** when a test is corrected, the closing evidence should show (1) the spec rule that justifies it and (2) where the behaviour the test previously asserted is now asserted correctly. That is what tells a fix apart from weakening a test.
 
+### P4 — Persistence, validation pipeline, JSON import/export (2026-12-02)
+
+**Approved decisions before implementation (ask, then implement).** Planning found 4 contract gaps or conflicts (D1–D4) and proposed 5 smaller defaults (M1–M5); all were approved. While preparing to implement, the human's clarifications turned out to conflict with the approved SPEC in two places (D5, D6). Following the corrective rule, I stopped and asked before writing any code. That raised one more question (D7).
+
+| ID | Decision | Rationale |
+|---|---|---|
+| P4-D1 | Prove migrations with a hypothetical v2 config | PLAN asked for a v0 → v1 test, but the SPEC envelope rejects `schemaVersion < 1`. Injecting a version config proves the mechanism without changing the production envelope. |
+| P4-D2 | Add `keys()` to `StorageAdapter` | Backup handling needs to enumerate app-owned keys; the approved interface couldn't |
+| P4-D3 | Add `notice` to the persistence slice | The §9.4 banners need to know which recovery case happened and the backup key. `error` alone can't represent "recovered with backup". |
+| P4-D4 | Errors as a discriminated union | Consistent with `OperationError`, serializable into store state, no `instanceof` pitfalls |
+| P4-D5 | Destructive recovery actions only with explicit consent | Resolves "never overwritten or removed" against SPEC §9.4's Discard and Reset actions: nothing automatic, user-confirmed actions allowed |
+| P4-D6 | Never delete backups automatically | Resolves "never sacrifice recovery data" against SPEC §9.1's "at most 3": the limit becomes a reported threshold |
+| P4-D7 | Reuse an identical backup | A consequence of D6. Without it, each reload before the first save would back up the same data again and pile up backups. |
+| M1–M5 | Byte-based import limit; non-strict envelope; UTC filenames; duplicate raw keys as a known limitation; bounded, safe error previews | Deterministic, testable behaviour; documented limitations instead of silent assumptions |
+
+**Lesson (process):** reading the human's clarifications against the SPEC *before* coding found two real conflicts. Each resolution also had a knock-on effect (D6 → D7). Raising them one at a time cost two short questions; finding them mid-implementation would have meant rework or another undocumented deviation like P2's I-1.
+
+**Implementation (test-first, 6 cycles; each cycle's tests were seen failing first):**
+1. **Errors and storage:** `PersistenceError` union, bounded previews, memory adapter with failure injection.
+2. **Envelope:** serialization and UTC filename.
+3. **Validation pipeline:** steps 1–7; byte limit; reserved-ID scan; dangerous keys; duplicate-raw-key limitation documented by a test; hypothetical v2 migration config.
+4. **Startup and recovery:** write-and-verify backups, collision suffixes, identical-backup reuse, never auto-delete, consent-only destructive actions.
+5. **Store slice and controller:** persistence slice and framework-free persistence controller (autosave, import/export, external changes, consented actions).
+6. **Platform:** localStorage adapter, `storage` events, file reading with a size pre-check.
+
+**Final results** (2026-12-07; details in PLAN P4):
+- 638 tests in 29 files (632 at the recovery closing, plus 6 M10 regression tests).
+- `src/core`: 100% lines, 99.00% branches.
+- `test:coverage`, `lint`, `typecheck`, `verify` and `git diff --check` all exit 0; untracked-file whitespace check clean.
+- Dependencies and coverage thresholds unchanged since `cbd1ac6`.
+- **Mutation testing, final:** all 12 mutants detected by clean assertion failures; 0 crashes, 0 timeouts, 0 survived, 0 invalid.
+- **Before the M10 regression test:** 11 clean detections and 1 crash (M10).
+
+**Found during implementation**
+- **Zod 4 silently skips `"__proto__"` record keys.** No issue is reported and the entry disappears from the output, whereas `constructor` and `prototype` are reported. A small probe found it before any code relied on the behaviour. It is handled with an explicit own-key scan, which implements approved rule I-1; this is not a new requirement. Mutant M01 proves the scan is tested.
+- **Two test fixture or measurement errors**, fixed in the tests (justification in PLAN P4):
+  - a non-loose fixture schema stripped data
+  - Zustand's nested-`set` notification semantics double-counted a status transition
+- **The P3 randomized suite timed out under coverage when run in parallel with the new 2 MB suites.** Diagnosis showed no slowdown when run alone (2.38 s → 2.48 s), so it got an explicit timeout with the assertions unchanged.
+- **One coverage-ignore comment**, on an unreachable `return`, was replaced by restructuring `migrate()` so no unreachable code remains, rather than kept.
+
+**Interruption incident**
+- **What happened:** the first mutation run edited files **in the working tree** with a backup in the session scratchpad. When the session ended mid-run, mutant M10 was left in place, and the scratchpad that held its backup was later cleared.
+- **Discovery:** the recovery review checked each mutation target against its expected original. It found the missing guard and a full suite that crashed on it.
+- **Restoration:** the human approved restoring the one known line from SPEC §9.5 and the original intent.
+
+**M10 regression test** (approved, narrowly scoped task, 2026-12-07)
+- **Diagnosis, in an isolated copy:**
+  - Without the guard, `scheduleSave()` re-enters itself through its own nested status update and leaks a timer each cycle, so pending saves double during long fake-time advances. That is why the heap ran out.
+  - Running each test on its own, then bisecting by `describe` block, found which tests advance 10 s before their first assertion.
+- **First fix was not enough.** Assertions placed only in the dedicated M10 tests still let other tests run away under the mutant, so the file kept crashing and RED wasn't clean.
+- **What worked: assert the design invariants at their source, in the shared helper.**
+  - *Startup never schedules an autosave* (SPEC §9.5).
+  - *At most one autosave is ever pending*, checked by a store listener that runs before the controller's own.
+  - Under M10 the whole file now fails in 325 ms with clear messages (e.g. "startup must not schedule an autosave: expected 2 to be +0", where the 2 is the leaked timer).
+  - GREEN with the original code shows the invariants hold, so there was no production defect.
+- **Results:** all 12 mutants cleanly detected; production code unchanged; no assertion weakened.
+
+**Lessons**
+- **Mutation testing must never touch the working tree.** Run it in an isolated copy, with a timeout per mutant, automatic restore with an integrity check, and a fingerprint of the real tree before and after. A backup in a session scratchpad doesn't survive the session.
+- **Report crashes and timeouts separately from detection.** Before its regression test, M10 "failed" only by exhausting the heap, which is a weak signal: the suite gave no assertion explaining what broke. A crash is a finding about the tests, not a pass.
+- **Fake-timer tests need bounded checks.** A test that advances time before its first assertion lets a timer leak grow until the process dies. Assert "what is scheduled" (`vi.getTimerCount()`) before advancing time. For runaway-prone code, check structural invariants in a listener that runs before the code under test, so the first violation stops the run.
+- **A crash under one mutant can come from tests other than the one written for it.** Diagnose per test and per block before deciding where an assertion belongs.
+- **Check the tool that classifies results too.** The first classifier mislabelled 11 results because of a regex that matched the wrong line. The labels were rejected and the run repeated, rather than reinterpreted by hand.
+- **Probe third-party validation behaviour on security-relevant edges before relying on it.** One probe found the Zod `__proto__` gap; assuming would have let reserved IDs vanish silently on import.
+- **Ask, then implement worked.** Reading the clarifications against SPEC before coding surfaced two conflicts (D5, D6) and a consequence (D7). Each was settled with one short question, with no rework and no undocumented deviation.
+
 ---
 
 ## 5. Practical learning outcomes (template per phase)

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Current phase | **P3 — Store and undo/redo history (awaiting human review)** |
+| Current phase | **P4 — Persistence, validation pipeline, JSON import/export (✅ done, approved 2026-12-07); P5 not started** |
 | Last updated | 2026-12-02 |
 | Requirements / design | [PRD](./docs/PRD.md) · [SPEC](./docs/SPEC.md) · rules in [AGENTS.md](./AGENTS.md) |
 
@@ -21,8 +21,8 @@
 | P0 | Documentation | — | ✅ Done (approved 2026-12-02) |
 | P1 | Project scaffold and tooling | P0 | ✅ Done (approved; commit `eb98738`) |
 | P2 | Core model and component registry | P1 | ✅ Done (approved; commit `79da956`) |
-| P3 | Store and undo/redo history | P2 | 🟦 Awaiting review |
-| P4 | Persistence, validation pipeline, JSON import/export | P2, P3 | ⬜ Not started |
+| P3 | Store and undo/redo history | P2 | ✅ Done (approved; commit `cbd1ac6`) |
+| P4 | Persistence, validation pipeline, JSON import/export | P2, P3 | ✅ Done (approved 2026-12-07) |
 | P5 | Editor UI, properties, page settings, shortcuts | P3, P4 | ⬜ Not started |
 | P6 | Drag and drop | P5 | ⬜ Not started |
 | P7 | Responsive preview and preview mode | P5 | ⬜ Not started |
@@ -404,18 +404,41 @@ After restoring, 63/63 pass.
 **Goal:** Safe load, save, import and export logic with no possible data loss.
 **Delivers:** FR-15 – FR-18 (logic), NFR-9. **SPEC:** §9.
 
+**Approved decisions (human, 2026-12-02)**
+| ID | Decision | Docs |
+|---|---|---|
+| P4-D1 | Migrations are proven by a test-only hypothetical v2 configuration. Production schema version stays 1, and the envelope keeps `schemaVersion ≥ 1`. | SPEC §9.2, §9.3 |
+| P4-D2 | `StorageAdapter.keys()` is added | SPEC §9.1 |
+| P4-D3 | The persistence slice gains `notice: PersistenceNotice \| null`, with a defined lifecycle | SPEC §5.1, §9.4 |
+| P4-D4 | `PersistenceError` is a discriminated union of plain objects returned in `Result`, not error classes | SPEC §9.1 |
+| P4-D5 | Data that could not be loaded is never overwritten, migrated or removed automatically. Only the explicit, consented "Discard stored data" and "Reset storage" actions may remove the primary key. | SPEC §9.4 |
+| P4-D6 | Backups are never deleted automatically. "3" is a reported threshold; removal is only by explicit user action. | SPEC §9.1 |
+| P4-D7 | An existing byte-identical backup is reused, so repeated recoveries don't pile up duplicates | SPEC §9.1 |
+| M1 | Import limit is 2 MB measured in UTF-8 bytes, with a `File.size` pre-check. Startup loads have no limit (a known limitation). | SPEC §9.3 |
+| M2 | The envelope is non-strict; the document is strict | SPEC §9.2 |
+| M3 | Export filenames use UTC timestamps and a filesystem-safe slug | SPEC §9.7 |
+| M4 | Duplicate raw JSON keys are not detected (a known `JSON.parse` limitation). Duplicate node IDs and every invariant violation are still rejected. | SPEC §9.3 |
+| M5 | Error messages name the offending ID or path, with bounded, plain-text-safe previews | SPEC §9.1, §9.3 |
+
+**Human clarifications (2026-12-02)**, all reflected in SPEC §9:
+- A backup is written and verified before anything proceeds, keys are never overwritten (suffix on collision), and only app-owned keys are used.
+- Enumeration and removal failures are handled safely.
+- Failed imports leave the document, history, selection and persisted data unchanged.
+- No stale autosave can overwrite a loaded, imported or reset document.
+- Persistence-only updates never save and never create history.
+
 **Tasks** (test-first)
-- [ ] `StorageAdapter` interface; `MemoryStorageAdapter` (core); `LocalStorageAdapter` (platform) with error classification.
-- [ ] Envelope schema; typed error classes (Parse, TooLarge, Envelope, UnsupportedVersion, Migration, Schema, Invariant, StorageUnavailable, QuotaExceeded).
-- [ ] `loadDocumentFromText`, implementing steps 1–7 in order.
-- [ ] Migration registry. Prove it with a **test-only** v0 → v1 fixture migration.
-- [ ] Startup and recovery decision logic (SPEC §9.4), including the backup-failure branch and the rule never to overwrite the primary key.
-- [ ] Autosave controller: debounce 800 ms, status transitions, quota handling (no retry loop), pause conditions.
-- [ ] Store `persistence` slice (SPEC §5.1; moved here by P3-D1), with tests that its actions never create history entries.
-- [ ] Multi-tab detection logic (`storage` event subscription in platform).
-- [ ] JSON export serialization and filename; file reading with a 2 MB limit (platform).
-- [ ] Tests for every pipeline failure path and every row of SPEC §9.4.
-- [ ] Node ID rules on import (SPEC §3.1, approved I-1): fixtures with invalid-character, over-length and reserved IDs (`__proto__`, `constructor`, `prototype`) in record keys, `id`, `rootIds` and `children` are rejected with a message naming the ID. No automatic ID rewriting.
+- [x] `StorageAdapter` interface with `keys()` (P4-D2); `MemoryStorageAdapter` (core); `LocalStorageAdapter` (platform) with error classification.
+- [x] Envelope schema; the `PersistenceError` discriminated union (P4-D4).
+- [x] `loadDocumentFromText`, implementing steps 1–7 in order.
+- [x] Migration configuration. Prove it with a **test-only** hypothetical v2 configuration and a v1 → v2 migration (P4-D1).
+- [x] Startup and recovery decision logic (SPEC §9.4), including the backup-failure branch and the rule never to overwrite the primary key.
+- [x] Autosave controller: debounce 800 ms, status transitions, quota handling (no retry loop), pause conditions.
+- [x] Store `persistence` slice (SPEC §5.1; moved here by P3-D1), with tests that its actions never create history entries.
+- [x] Multi-tab detection logic (`storage` event subscription in platform).
+- [x] JSON export serialization and filename; file reading with a 2 MB limit (platform).
+- [x] Tests for every pipeline failure path and every row of SPEC §9.4.
+- [x] Node ID rules on import (SPEC §3.1, approved I-1): fixtures with invalid-character, over-length and reserved IDs (`__proto__`, `constructor`, `prototype`) in record keys, `id`, `rootIds` and `children` are rejected with a message naming the ID. No automatic ID rewriting.
 
 **Acceptance criteria**
 - Each failure produces its specific error.
@@ -425,7 +448,120 @@ After restoring, 63/63 pass.
 
 **Verification:** `npm run test:coverage`, `npm run lint`, `npm run typecheck`
 
-**Evidence:** _not run_
+**Evidence** (final run 2026-12-07, after the recovery and the approved M10 regression-test task; macOS 13.5 arm64; Node 24.22.3)
+| Check | Command | Result |
+|---|---|---|
+| Tests | `npm run test:coverage` | ✅ **exit 0**. 29 files, **638** tests (P3 baseline: 391 in 19 files; +247 in P4, including 6 M10 regression tests). |
+| Lint | `npm run lint` | ✅ **exit 0**; 0 errors, 0 warnings (layer boundaries enforced on all new `core/persistence`, `state` and `platform` files) |
+| Types | `npm run typecheck` | ✅ **exit 0** |
+| Full regression | `npm run verify` | ✅ **exit 0**: format:check, lint, typecheck, test:coverage (638/638), build, and E2E 3/3 (chromium, webkit, firefox) |
+| Whitespace | `git diff --check`, plus the same check on every untracked file (trailing whitespace, conflict markers, final newline) | ✅ `git diff --check` exit 0; untracked check found nothing |
+| Dependencies | `git diff --quiet cbd1ac6 -- package.json package-lock.json` | ✅ exit 0 (unchanged) |
+| Coverage thresholds | `git diff --quiet cbd1ac6 -- vitest.config.mts` | ✅ exit 0 (unchanged: 75% lines overall; `src/core/**` 90% lines, 85% branches) |
+| Hygiene | grep for mutation/debug markers, coverage-ignore comments, `.only`/`.skip`; stray `*.bak`/`*.orig`/`*.tmp`/`*.rej`; git worktrees | ✅ none; only the main worktree |
+
+**Coverage** (`coverage/coverage-summary.json`)
+| Layer | Lines | Branches |
+|---|---|---|
+| `src/core` (NFR-7: ≥ 90% lines, ≥ 85% branches) | **100%** (519/519) | **99.00%** (395/399) |
+| `src/core/persistence` | 100% (182/182) | 99.26% (135/136) |
+| `src/state` | 100% (138/138) | 98.61% (71/72) |
+| `src/platform` | 100% (34/34) | 95.24% (20/21) |
+| Overall (NFR-7: ≥ 75% lines) | 100% (694/694) | 98.78% (486/492) |
+
+**Acceptance criteria → evidence**
+| Criterion | Evidence |
+|---|---|
+| Each failure produces its specific error | `pipeline.test.ts` has one group per SPEC §9.3 step: `parse`, `tooLarge`, `envelope`, `unsupportedVersion`, `migration` (including multi-step chain failures), `schema` (types, props, IDs, dangerous keys, non-object `nodes` and document) and `invariant` (I1–I5 codes). Storage, `notFound` and `fileRead` errors are tested in `startup`, the controller and `platform`. |
+| Future versions never touch storage | `startup.test.ts`: storage log empty and value byte-identical. Controller: edits, `flush()` and import never write. Mutants M04 and M05 were cleanly detected. |
+| A failed backup leaves the primary key byte-identical | Tested for write failure, verification mismatch, read-back failure, probe failure and every-key-occupied, and in the controller after later edits. Mutant M06 was cleanly detected. |
+| Valid round-trip: export → import gives a deep-equal document | `pipeline.test.ts` and `persistenceController.test.ts` (`exportJson` → `loadDocumentFromText`, `deepEqual`) |
+| Human clarifications | Exact UTF-8 limit, one byte over, and multibyte (M1; M02 and M03 detected). Non-strict envelope and strict document (M2). UTC, filesystem-safe filenames (M3). Duplicate raw keys documented by a test (M4). Bounded previews with control and bidi characters escaped (M5). Backup never overwritten, app-owned keys only, enumeration and removal failures handled (M07, M08 detected). Failed imports leave document, history, selection and storage unchanged (state identity and subscriber checks). No stale saves (M09 detected). Persistence-only updates never save or create history (M10 cleanly detected by the dedicated regression tests). Consent-only destructive actions (M12 detected). |
+
+**M10 regression test** (approved task, 2026-12-07; test-only, no production change)
+- **The gap:** removing the document-change guard used to crash the controller suite (heap exhausted after ~61 s) instead of failing a test.
+- **Root cause, diagnosed in an isolated copy:**
+  - Without the guard, `scheduleSave()` re-enters itself through its own nested `setPersistence({ status: 'dirty' })` and leaks one timer per cycle.
+  - Each save then schedules more saves, so pending timers double during long `advanceTimersByTime` calls.
+  - Running each test alone pointed to the tests that advance 10 s *before* their first assertion. Bisecting by `describe` block found the last path, "no stale saves".
+- **Test-only changes** in `persistenceController.test.ts`. They add assertions and remove or relax none:
+  1. **New dedicated group** "M10 regression: persistence-only updates never schedule an autosave" (6 tests, no time advanced). A status, error, notice, selection or UI update must leave `vi.getTimerCount() === 0`, no `dirty` status and no write. A completed save must not schedule a follow-up save from its own status updates.
+  2. **Shared-helper invariant:** the `setup()` helper wraps `start()` to assert that *startup never schedules an autosave* (SPEC §9.5: loaded → saved without writing; blank or recovered → waits for an edit; disabled → paused).
+  3. **Shared-helper invariant:** a store listener, subscribed before the controller, asserts that *at most one autosave is ever pending* (the controller keeps a single debounce timer). Because it runs first on every update, it stops a timer leak at its first appearance, even inside `advanceTimersByTime`.
+  4. **Two existing tests** gain a "no autosave scheduled" assertion before their 10 s advance: "persistence-only, selection and UI updates never trigger a save" and "start() cancels a pending save before loading".
+- **GREEN with the original implementation:** controller file 51/51; full suite 638/638.
+- **RED with M10, in an isolated copy** (512 MB heap, 90 s wall-clock limit):
+  - exit code 1, **no crash, no heap exhaustion, no unhandled errors**
+  - **33 failed | 18 passed (51)** in **325 ms**
+  - all 6 dedicated regression tests fail
+  - failure messages: 10× "startup must not schedule an autosave", 8× "at most one autosave may be pending", plus other assertion failures in existing tests
+  - first failure, verbatim: `AssertionError: startup must not schedule an autosave: expected 2 to be +0`. The `2` is the leaked second timer.
+- **Production code:** unchanged in this task. The original implementation satisfies both invariants (GREEN), so no defect was found. `scheduleSave()` re-entering itself is only reachable without the guard; it's recorded as a design note, not changed.
+
+**Mutation testing** (12 mutants, in an **isolated copy** of the repository with `node_modules` linked; the real working tree was never modified)
+- **Safeguards:**
+  - a passing unmutated baseline first (291 tests)
+  - a mutant was applied only if its pattern matched exactly once
+  - 120 s timeout per run, killing the whole process group, with a 1 GB heap cap
+  - file restored and its SHA-256 checked after every mutant, including on errors and SIGINT/SIGTERM
+  - working-tree fingerprint (SHA-256 of every committable file) identical before and after: `21d5093f…` = `21d5093f…`
+- **Final results by outcome** (run after the M10 regression test was added):
+
+| Outcome | Count | Mutants (failing tests / 291) |
+|---|---|---|
+| Detected by clean assertion failures | **12** | M01 reserved-key scan removed (1) · M02 size `>` → `>=` (4) · M03 UTF-16 length instead of bytes (3) · M04 future-version rejection removed (14) · M05 unsupported version backed up (8) · M06 backup verification skipped (1) · M07 collision probe removed (4) · M08 identical-backup reuse removed (1) · M09 load doesn't cancel pending save (1) · **M10 persistence-only updates trigger saves (33, in 4.2 s)** · M11 autosave ignores paused state (4) · M12 discard without consent (1) |
+| Crash | 0 | — |
+| Timeout | 0 | — |
+| Survived | 0 | — |
+| Invalid mutation | 0 | — |
+
+- **History of this table:**
+  - **First isolated run:** its classifier mislabelled 11 runs as "UNKNOWN (exit 1)" because its summary pattern matched Vitest's `Failed Tests` banner. The labels weren't used; the parser was fixed and everything re-run.
+  - **Second run:** 11 clean detections and **1 crash (M10)**, which wasn't counted as detection.
+  - **Final run:** after the M10 regression test, all 12 are detected cleanly.
+
+**Uncovered branches (3 in P4 code), reviewed; no tests or ignore comments added just for coverage**
+| Location | Branch | Why it stays uncovered |
+|---|---|---|
+| `core/persistence/errors.ts:85` | `char.codePointAt(0) ?? 0` fallback | The callback only receives a non-empty regex match, so `codePointAt(0)` is never `undefined`. The fallback satisfies TypeScript's `number \| undefined` return type. |
+| `platform/localStorageAdapter.ts:58` | `storage.key(index)` returning `null` | Happens only if another tab shrinks storage during enumeration (a cross-tab race). jsdom can't reproduce it without a fake `Storage` that lies about `length`. The guard prevents a `null` key reaching callers. |
+| `state/persistenceController.ts:62` | `save()` firing while paused | Every pause path inside the controller cancels the pending timer first (`handleExternalChange`; `start` via `replaceFromStorage`). It can only happen if another layer sets `status: 'disabled'` directly while a save is pending. The guard keeps such misuse from writing. |
+
+The 3 P2 defensive branches (`operations.ts`, `queries.ts`) are unchanged.
+
+**Changes to earlier-phase files (approved by the human, 2026-12-07)**
+- `src/core/model/schema.ts`: `RESERVED_NODE_IDS` is now exported, with no behaviour change. The pipeline needs it because **Zod 4 silently skips a `"__proto__"` key in `z.record`**: no validation, no issue, the entry just disappears. A probe confirmed this, while `constructor` and `prototype` are reported. Approved rule I-1 therefore needs an explicit own-key scan of `document.nodes`; mutant M01 proves it is tested.
+- `src/state/editorStore.property.test.ts`: the P3 randomized suite gets an explicit 30 s timeout. It takes ~2.5 s alone (2.38 s at `cbd1ac6`, 2.48 s with P4, so no regression), but went over Vitest's 5 s default under coverage alongside the new 2 MB suites. Assertions, seeds and step counts are unchanged.
+
+**Test corrections and removals during P4 (reviewed)**
+| Change | Justification | Coverage impact |
+|---|---|---|
+| `pipeline.test.ts` multi-step migration: the hypothetical v2 legacy schema made loose at both levels | The fixture's inner `page` object stripped `title`/`description`, so the test's own fixture made the migrated document invalid. The code was right. | None. The test still asserts success and the exact step order. Chain failures are now asserted separately (3 new tests). |
+| `persistenceController.test.ts` status sequence: record distinct consecutive statuses instead of `(state, previous)` pairs | After a nested `set` inside a listener, Zustand notifies later listeners with the *latest* state but the *outer* previous state, so one transition showed up twice | None. The same exact sequence `dirty → saving → saved` is asserted, and the 799/800 ms write timing assertions are unchanged. |
+| Removed `startup.test.ts` "err() helper sanity" | Tested only `err()` from `core/result.ts`, already covered in P1 (`result.test.ts`); no persistence behaviour | None |
+| Removed `persistenceController.test.ts` "default document edit helper is a document change" | Asserted only that `applyEdit` changes the document (covered extensively in P3); nothing about the controller | None |
+
+Both removed tests were taken out during their red phase, so they never belonged to a passing suite.
+
+The M10 regression-test changes (above) only **add** assertions. No existing assertion was removed or relaxed.
+
+**Interruption incident (2026-12-02 → 2026-12-07)**
+- **What happened:** the session ended during the first mutation run, while mutant M10 was applied **directly to the working tree**. The restore never ran, and its backup was in a session scratchpad that was later cleared.
+- **Effect:** `persistenceController.ts` was left without its document-change guard (a whitespace-only line in its place). The controller suite then crashed its worker (SIGABRT after ~105 s), and the full suite reported only 587/632.
+- **Detection:** the recovery review compared every mutation target against its expected original form.
+- **Fix:**
+  - restored the single guard line, as approved by the human and matching SPEC §9.5 and the original implementation
+  - removed the stray whitespace
+  - confirmed 632/632 passing
+- **Prevention:** mutation testing now runs only in an isolated copy, with timeouts, automatic restore and integrity checks (see above).
+
+**Remaining limitations**
+- **No startup size limit:** stored data has no size limit at startup (only imports are limited); browsers cap localStorage themselves. (M1)
+- **Duplicate raw JSON keys** aren't detected (`JSON.parse` keeps the last one). Duplicate node IDs and all invariant violations are still rejected. (M4)
+- ~~M10 has no clean test.~~ **Resolved 2026-12-07** by the approved regression test (see "M10 regression test"): M10 now fails 33 tests cleanly in 4.2 s.
+- **Design note, not a defect:** `scheduleSave()` isn't re-entrancy-safe on its own; it relies on the document-change guard. That reliance is now pinned by two test invariants (startup never schedules; at most one pending autosave). Making it independently re-entrancy-safe would be a production change, and isn't proposed.
+- **Not wired into the UI:** P4 delivers logic, adapters and tests only. Wiring into the UI (load after mount, `storage`-event subscription, banners, confirmation dialogs, file picker, Blob download, production `ids`/`clock`) is P5.
+- **Migration is only partly proven:** the machinery is proven with a test-only v2 configuration. The production config is v1 with no migrations.
 
 **Review checkpoint:** required.
 
@@ -633,7 +769,7 @@ Fill this in at the end of each phase. Leave a cell empty rather than estimating
 | P1 | | | 0 | 0 (4 decisions given up front) | 6 environment/version incompatibilities caught by engine/peer checks and the Playwright installer | 1 reinstall (Playwright 1.65.1 → 1.57.0) | AI did all setup and verification; human set the decisions | Time not measured. See learning-log §4. |
 | P2 | | | 1 (plan → 4 clarifications D1–D4) | 0 during implementation | The red phase (tests failing first) was confirmed in all 4 cycles. Writing the tests exposed 1 design gap: reserved node IDs (I-1). 1 lint warning. The randomized suite found no defects. | Prettier reformat; 1 lint fix | AI wrote tests and implementation; human approved the plan and D1–D4 | Time not measured |
 | P3 | | | 1 (plan → 4 decisions P3-D1 to P3-D4, approved before coding) | 0 during implementation | Red phase confirmed for history, selection and store. 2 test-authoring errors and 1 test typing error caught by the test run or typecheck and fixed in the tests; 0 implementation defects found by the oracle or mutation checks | Prettier reformat | AI wrote tests and implementation; human approved the plan and decisions | Time not measured |
-| P4 | | | | | | | | |
+| P4 | | | 1 plan + 3 follow-up questions (P4-D1 to D4, M1–M5 at planning; D5 and D6 from a clarification/SPEC conflict; D7 as a consequence of D6), all approved before coding | 0 during implementation; 4 approvals at the recovery review | Red phase confirmed in all 6 cycles. Found during implementation: 1 library gap (Zod `__proto__` record key), 2 test-fixture or measurement errors, 1 P3 test timeout under load. Mutation: first 11/12 cleanly detected and 1 crash (M10); after the approved M10 regression test, 12/12 cleanly detected, 0 crashes, 0 survived. | Recovery after the interruption: 1 leftover mutant restored; mutation run redone in isolation (once more after a classifier parsing bug) | AI wrote tests, implementation and the mutation tooling; human approved decisions, clarifications and the recovery plan | Time not measured |
 | P5 | | | | | | | | |
 | P6 | | | | | | | | |
 | P7 | | | | | | | | |
