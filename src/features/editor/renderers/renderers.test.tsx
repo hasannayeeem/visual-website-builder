@@ -1,0 +1,93 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { createNode } from '@/core/model/factory';
+import type { NodeOfType } from '@/core/model/schema';
+import { COMPONENT_TYPES } from '@/core/components/types';
+import { renderers } from './index';
+
+const node = <T extends Parameters<typeof createNode>[0]>(type: T, props: object = {}) => {
+  const base = createNode(type, `${type}-1`) as NodeOfType<T>;
+  return { ...base, props: { ...base.props, ...props } } as NodeOfType<T>;
+};
+
+describe('renderers (SPEC §4.2, non-interactive canvas content)', () => {
+  it('has exactly one renderer per component type', () => {
+    expect(Object.keys(renderers).sort()).toEqual([...COMPONENT_TYPES].sort());
+  });
+
+  it('renders a heading at its level with its styles', () => {
+    const Heading = renderers.heading;
+    render(
+      <Heading
+        node={node('heading', {
+          text: 'Welcome',
+          level: 3,
+          style: {
+            color: '#123456',
+            padding: node('heading').props.style.padding,
+            margin: node('heading').props.style.margin,
+          },
+        })}
+      />,
+    );
+    const heading = screen.getByRole('heading', { level: 3, name: 'Welcome' });
+    expect(heading).toHaveStyle({ color: '#123456' });
+  });
+
+  it('renders text newlines as line breaks, never as HTML', () => {
+    const Text = renderers.text;
+    const { container } = render(<Text node={node('text', { text: 'one\ntwo <b>x</b>' })} />);
+    const paragraph = container.querySelector('p');
+    expect(paragraph?.querySelectorAll('br')).toHaveLength(1);
+    expect(paragraph?.querySelector('b')).toBeNull();
+    expect(paragraph?.textContent).toBe('onetwo <b>x</b>'); // <br> adds no text
+  });
+
+  it('renders a button as a non-interactive label (no link, no button role)', () => {
+    const Button = renderers.button;
+    render(<Button node={node('button', { label: 'Buy', href: 'https://example.com' })} />);
+    expect(screen.getByText('Buy')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('renders an image only for a safe URL (single safeUrl implementation, P5-D1)', () => {
+    const ImageContent = renderers.image;
+    const { rerender } = render(
+      <ImageContent node={node('image', { src: 'https://example.com/a.png', alt: 'A cat' })} />,
+    );
+    expect(screen.getByRole('img', { name: 'A cat' })).toHaveAttribute(
+      'src',
+      'https://example.com/a.png',
+    );
+
+    rerender(<ImageContent node={node('image', { src: 'javascript:alert(1)', alt: 'A cat' })} />);
+    expect(document.querySelector('img')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Image placeholder: A cat' })).toBeInTheDocument();
+
+    rerender(<ImageContent node={node('image', { src: '', alt: '' })} />);
+    expect(
+      screen.getByRole('img', { name: 'Image placeholder: no image set' }),
+    ).toBeInTheDocument();
+  });
+
+  it('renders decorative images with empty alt text', () => {
+    const ImageContent = renderers.image;
+    const { container } = render(
+      <ImageContent node={node('image', { src: '/a.png', alt: 'ignored', decorative: true })} />,
+    );
+    expect(container.querySelector('img')).toHaveAttribute('alt', '');
+  });
+
+  it('renders a section with its children and layout styles', () => {
+    const Section = renderers.section;
+    const { container } = render(
+      <Section node={node('section', { direction: 'row' })}>
+        <span>child</span>
+      </Section>,
+    );
+    const section = container.querySelector('section');
+    expect(section).toHaveStyle({ display: 'flex', flexDirection: 'row' });
+    expect(section).toHaveTextContent('child');
+  });
+});

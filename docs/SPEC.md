@@ -334,6 +334,8 @@ Text inputs are controlled by the store value. Each keystroke dispatches `applyE
 
 An "editable element" is any `input`, `textarea`, `select` or `[contenteditable]`, or an element inside an AntD picker popup. In those, the browser's native behavior wins (US-5). A single `useEditorShortcuts` hook on `window` handles all shortcuts. It ignores events with `isComposing` set (IME input).
 
+**Clarification (approved P5-D5, 2026-12-07):** while a modal, dialog or AntD popup is open, every shortcut, Esc included, is ignored: Esc then only closes that modal or popup. Otherwise Esc deselects "always", as stated above, including from an editable element; focus then moves to the canvas.
+
 ---
 
 ## 8. Drag and drop (FR-2, FR-6, FR-7)
@@ -584,7 +586,7 @@ There is no `url()`, no `expression()`, and no free-form strings in CSS, so CSS 
 | `<script>` | Never emitted | n/a |
 
 ### 11.5 URL policy (`core/export/url.ts`)
-`safeUrl(input, kind: 'link' | 'image'): string | null`:
+`safeUrl(input, kind: 'link' | 'image'): string | null` (implemented in P5 as `core/export/url.ts`, approved P5-D1; the single implementation, used by the canvas, the URL-field warnings and the P8 exporter):
 1. Trim; reject if it contains ASCII control characters (U+0000–U+001F, U+007F) or whitespace inside the scheme. Reject if longer than 2,048 characters.
 2. If it starts with `#`, `/`, `./`, `../` or `?`, it's a relative URL: allowed for links; images allow path-relative only.
 3. Reject protocol-relative `//…`.

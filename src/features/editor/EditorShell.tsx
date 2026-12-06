@@ -1,34 +1,41 @@
 'use client';
 
-import { Layout, Typography } from 'antd';
+import { ConfigProvider, type ThemeConfig } from 'antd';
+import { useSyncExternalStore } from 'react';
+import { EditorErrorBoundary } from './EditorErrorBoundary';
+import { EditorLayout } from './EditorLayout';
+import { EditorProvider } from './EditorProvider';
 
-const { Header, Sider, Content } = Layout;
+const subscribeNever = () => () => {};
 
 /**
- * P1 placeholder layout: establishes the three editor regions (SPEC §2.1, features/editor).
- * Library, canvas and properties are implemented in P5.
+ * AntD's default error (#ff4d4f) and placeholder (rgba(0,0,0,.25)) colours fail WCAG AA
+ * contrast on white (found by the axe smoke test). These tokens keep the default look
+ * while meeting 4.5:1: #cf1322 ≈ 5.6:1, #767676 ≈ 4.5:1.
+ */
+const theme: ThemeConfig = {
+  token: { colorError: '#cf1322', colorTextPlaceholder: '#767676' },
+};
+
+/**
+ * The editor application. It renders only on the client (server snapshot: "Loading…"),
+ * so the store, random IDs and storage are created after mount and there is no hydration
+ * mismatch (SPEC §2.3). The error boundary wraps the provider (P5-D4).
  */
 export function EditorShell() {
+  const isClient = useSyncExternalStore(
+    subscribeNever,
+    () => true,
+    () => false,
+  );
+  if (!isClient) return <p style={{ padding: 24 }}>Loading…</p>;
   return (
-    <Layout style={{ minHeight: '100vh' }}>
-      <Header style={{ display: 'flex', alignItems: 'center' }}>
-        <Typography.Title level={1} style={{ color: '#fff', margin: 0, fontSize: 20 }}>
-          AI-Assisted Website Builder
-        </Typography.Title>
-      </Header>
-      <Layout>
-        <Sider theme="light" width={240} aria-label="Component library" role="complementary">
-          <Typography.Paragraph style={{ padding: 16 }}>Component library</Typography.Paragraph>
-        </Sider>
-        <Content role="main" aria-label="Canvas" style={{ padding: 24 }}>
-          <Typography.Paragraph data-testid="canvas-placeholder">
-            The editor canvas will appear here.
-          </Typography.Paragraph>
-        </Content>
-        <Sider theme="light" width={300} aria-label="Properties" role="complementary">
-          <Typography.Paragraph style={{ padding: 16 }}>Properties</Typography.Paragraph>
-        </Sider>
-      </Layout>
-    </Layout>
+    <ConfigProvider theme={theme}>
+      <EditorErrorBoundary>
+        <EditorProvider>
+          <EditorLayout />
+        </EditorProvider>
+      </EditorErrorBoundary>
+    </ConfigProvider>
   );
 }

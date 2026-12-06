@@ -13,8 +13,11 @@ test.describe('P1 smoke', () => {
     await expect(
       page.getByRole('heading', { level: 1, name: 'AI-Assisted Website Builder' }),
     ).toBeVisible();
-    await expect(page.getByRole('main', { name: 'Canvas' })).toBeVisible();
-    await expect(page.getByTestId('canvas-placeholder')).toBeVisible();
+    // P5 replacement of the P1 placeholder assertions: the canvas region with the blank
+    // page's single empty section.
+    const canvas = page.getByRole('region', { name: 'Canvas' });
+    await expect(canvas).toBeVisible();
+    await expect(canvas.getByTestId('canvas-node')).toHaveCount(1);
     expect(consoleErrors).toEqual([]);
   });
 });

@@ -154,6 +154,11 @@ Log (this file + PLAN) → Human review → next phase
   - Browser compatibility is reassessed at P10, with Linux CI on supported browser versions used for NFR-6 evidence if needed.
   - ESLint 10 is reassessed at P10; ESLint 9's unsupported status is a known risk (R2).
   - The `src/app` coverage exclusion holds only while that directory is thin framework wiring (AGENTS.md §7.11, risk R3).
+- **Technical debt TD-1, recorded in P5 (accepted by the human, 2026-12-07): axe/Playwright type mismatch.**
+  - **Mismatch:** `@axe-core/playwright@4.14.1` depends on `playwright-core@^1.63` and npm resolves its own nested `playwright-core@1.65.1`, while `@playwright/test` stays pinned to 1.57.0 (above). The two `Page` *types* differ (1.65 adds methods such as `ariaSnapshotJSON`), so `new AxeBuilder({ page })` doesn't typecheck.
+  - **Workaround (test-only, narrowly scoped):** one documented `page as unknown as AxePage` cast in `tests/e2e/a11y-smoke.spec.ts`. No application code, configuration or dependency changed.
+  - **Runtime compatibility verified:** the axe smoke test passes on Chromium, Firefox and WebKit against the 1.57.0 browsers, in every full `npm run verify` since P5 (69/69 E2E). AxeBuilder only injects and evaluates scripts through APIs that exist in both versions.
+  - **Exit criteria:** remove the cast when `@playwright/test` can move to a version satisfying axe's `playwright-core` range (with the macOS/CI decision at P10, risk R1), or if a later axe release narrows the mismatch. Reassess at P10.
 
 ---
 
@@ -419,6 +424,71 @@ These are recorded as PLAN risks R1–R4.
 - **Check the tool that classifies results too.** The first classifier mislabelled 11 results because of a regex that matched the wrong line. The labels were rejected and the run repeated, rather than reinterpreted by hand.
 - **Probe third-party validation behaviour on security-relevant edges before relying on it.** One probe found the Zod `__proto__` gap; assuming would have let reserved IDs vanish silently on import.
 - **Ask, then implement worked.** Reading the clarifications against SPEC before coding surfaced two conflicts (D5, D6) and a consequence (D7). Each was settled with one short question, with no rework and no undocumented deviation.
+
+### P5 — Editor UI, properties, page settings, shortcuts (2026-12-07)
+
+**Approved before implementation.** The plan went through two review rounds. The first fixed four contract gaps:
+- **P5-D1:** `safeUrl` was scheduled for P8, but the P5 canvas and URL fields need it.
+- **P5-D2:** the SPEC §9.7 import order (validate → confirm → replace) versus the P4 controller's single-step `importText`.
+- **P5-D3:** P5 E2E runs on all three browsers, versus PLAN's "Chromium may be enough".
+- **P5-D4:** React error boundaries don't catch errors thrown in event handlers.
+
+The second round added seven correctness requirements (R1–R7), covering:
+- StrictMode lifecycle
+- nested interactive elements
+- stale field drafts
+- shortcuts while modals are open
+- what a fatal error means for unsaved changes
+- confirmations racing with background changes
+- a single URL check
+
+Checking those against SPEC found one more conflict: SPEC §7 says Esc deselects "always", which clashes with "no shortcuts while a modal is open". It was settled as P5-D5 (modals and popups take precedence) before any code was written.
+
+**Lesson (planning):** UI integration plans hide the riskiest problems in *lifecycle and timing* (StrictMode double effects, pending dialogs, stale local state), not in the visible components. Asking "what happens if X changes while Y is open or pending?" for every async or modal interaction turned vague UI tasks into testable requirements.
+
+**Implementation (9 cycles, test-first in core and platform; component tests alongside UI):**
+1. **Core:** `clickAddPlacement`, `adjacentPlacement`, `patchAtPath`/`valueAtPath`, `safeUrl` (R7).
+2. **Platform:** random IDs, system clock, Blob download.
+3. **Provider:** StrictMode-safe lifecycle (R1), error boundary and `useEditAction` (R5), confirmations.
+4. **Canvas:** renderers, icons, `NodeFrame` with sibling select target and toolbar (R2), library.
+5. **Properties:** generated fields with present-bound drafts (R3), page settings.
+6. **Toolbar, status bar, shortcuts** (R4).
+7. **Persistence UI:** banners, consent dialogs with precondition snapshots (R6), backup management, import/export.
+8. **Shell and E2E** on all three browsers, plus axe.
+9. **Gates and documentation.**
+
+**Final results** (2026-12-07; details in PLAN P5):
+- `npm run verify` exit 0: 784/784 unit and component tests (638 baseline kept, +146), E2E 69/69 (23 × 3 browsers).
+- `src/core` 100% lines, 98.92% branches; overall 98.24% lines.
+- Dependencies, lockfile and coverage thresholds unchanged since `47470e0`; no `dangerouslySetInnerHTML`, no ignore comments, no `.only`/`.skip`.
+- Only two pre-P5 tests changed, both placeholder replacements listed in PLAN.
+
+**Found during implementation**
+- **axe found a real defect the unit tests couldn't:** colour contrast. Our own hint grey and two AntD defaults (error red on the Delete button, select placeholder) failed WCAG AA. Fixed with one darker grey and two `ConfigProvider` tokens, not by relaxing the check.
+- **E2E test-authoring issues, all in tests, not the app:** axe scanning a button mid-transition; an AntD Select locator matching its hidden a11y listbox; a one-shot DOM read racing React's re-render in Firefox. The race failed once in a full run and passed in the targeted run, so it was fixed with retrying assertions and then proven with 10 repeats per browser rather than accepted as "flaky".
+- **Type-only mismatch:** `@axe-core/playwright` brings its own newer `playwright-core`, so its `Page` type differs from the pinned 1.57.0. Handled with one documented cast; no dependency changed. Raised for review alongside ADR-011.
+- **jsdom and AntD in component tests:** `ResizeObserver` stub needed; AntD keeps closed modals and form messages in the DOM during leave animations; `findBy`/`waitFor` stall under fake timers. Handled with explicit timer advances and helpers that target the newest dialog and ignore leaving messages.
+- **Icons polluted accessible names** (`role="img"` labels inside buttons) until marked `aria-hidden`.
+
+**Final self-review** (requested by the human before the manual review) found two issues that all the green gates had missed. Both were fixed test-first (RED, then GREEN):
+- **R3 stale draft after undo → redo.** The draft was tied to the `present` document by reference and only *hidden* when that changed. Snapshot history reuses document objects, so redo made the old base current again and the stale invalid value reappeared. The fix discards the draft instead of hiding it. The original R3 test covered undo and redo separately, never as a round trip.
+- **SPEC §8.5 move buttons in the properties panel** were missing (only the node toolbar had them). Found by re-reading the SPEC section line by line against the UI.
+- **Accepted as TD-1 (ADR-011):** the test-only axe `Page` type cast.
+
+**Manual-review finding (human, browser dev console):** `` [antd: Divider] `type` is deprecated ``. An audit found four deprecated antd 6 APIs in P5 UI (`Divider.type`, `Space.direction`, `Alert.message`, the `List` component). All were replaced like-for-like; `List` became a plain `<ul>` because its suggested successor `Listy` is a virtualised list.
+- **Why every gate was green anyway:** antd warns only in development builds, and E2E runs the production build. The component tests *did* trigger the warnings, but Vitest 5 hides console output of passing tests by default, and no test treated a warning as a failure.
+- **Protection added:** `vitest.setup.ts` fails any component test that logs an `[antd…]` warning (RED: 27 tests; GREEN after the fixes; still detects a reintroduced `Divider type`). Nothing is suppressed.
+
+**Lessons**
+- **Run an automated accessibility check as soon as the UI exists.** Contrast problems came from library defaults that no component test looks at.
+- **A single intermittent E2E failure is a finding.** Diagnose it (here, a non-retrying read) and prove the fix with repeats; never retry or skip it away.
+- **Wait for state, not time, in E2E.** Every DOM-derived check should retry (`expect.poll`, web-first assertions); scans should wait for animations to finish.
+- **Asking "what changes while this is open or pending?" paid off in implementation too:** R1, R3 and R6 each became small, concrete tests (zero writes under StrictMode, drafts tied to `present`, precondition snapshots), and no lifecycle bug surfaced in E2E.
+- **Identity-based staleness checks need round-trip tests.** "Tied to object X" is only safe if X can never become current again; with snapshot history it can. Test A → B → A, not just A → B.
+- **A warning nobody sees is not a passing check.** Library deprecations live in dev-only console output. When the test runner hides console output of passing tests and E2E runs a production build, every gate stays green. Turn warnings from the libraries you depend on into test failures, and look at the dev console once per phase.
+- **Check deprecations against the installed version, not memory.** The AI-written UI used antd 5-era props (`direction`, `type`, `message`, `List`) that still work in antd 6 but are deprecated; the installed `.d.ts` files mark them `@deprecated`.
+- **Re-read the SPEC sections a phase cites before declaring it done.** The task list in PLAN was paraphrased from SPEC and dropped "and properties panel"; tests written from the task list couldn't catch that.
+- **AI assistance:** fast at generating the component, test and E2E scaffolding from the SPEC and refinements; it misjudged library behaviour several times (AntD's hidden listbox, animation leftovers in jsdom, timer interactions), each caught by running the tests rather than by reasoning.
 
 ---
 

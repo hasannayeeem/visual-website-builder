@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Current phase | **P4 — Persistence, validation pipeline, JSON import/export (✅ done, approved 2026-12-07); P5 not started** |
-| Last updated | 2026-12-02 |
+| Current phase | **P5 — Editor UI, properties, page settings, shortcuts (implemented; awaiting human review)** |
+| Last updated | 2026-12-07 |
 | Requirements / design | [PRD](./docs/PRD.md) · [SPEC](./docs/SPEC.md) · rules in [AGENTS.md](./AGENTS.md) |
 
 **Rules for this plan:**
@@ -23,7 +23,7 @@
 | P2 | Core model and component registry | P1 | ✅ Done (approved; commit `79da956`) |
 | P3 | Store and undo/redo history | P2 | ✅ Done (approved; commit `cbd1ac6`) |
 | P4 | Persistence, validation pipeline, JSON import/export | P2, P3 | ✅ Done (approved 2026-12-07) |
-| P5 | Editor UI, properties, page settings, shortcuts | P3, P4 | ⬜ Not started |
+| P5 | Editor UI, properties, page settings, shortcuts | P3, P4 | 🟨 Implemented, awaiting review |
 | P6 | Drag and drop | P5 | ⬜ Not started |
 | P7 | Responsive preview and preview mode | P5 | ⬜ Not started |
 | P8 | Secure HTML export | P2 (core), P5 (UI trigger) | ⬜ Not started |
@@ -569,30 +569,184 @@ The M10 regression-test changes (above) only **add** assertions. No existing ass
 
 ## P5 — Editor UI, properties, page settings, shortcuts
 **Goal:** A usable editor wired to the store and persistence (drag and drop comes in P6).
+
+**Approved decisions (human, 2026-12-07)**
+| ID | Decision | Docs |
+|---|---|---|
+| P5-D1 | `safeUrl` (SPEC §11.5) is pulled forward into P5 as pure `src/core/export/url.ts`, test-first. It is the single implementation, used by the canvas, the URL-field warnings and later the P8 exporter. | SPEC §11.5; PLAN P8 |
+| P5-D2 | Import follows SPEC §9.7: `readTextFile` → the UI pre-validates with `loadDocumentFromText(text, { maxBytes: IMPORT_MAX_BYTES })` → confirmation → `controller.importText(text)`. The P4 controller is unchanged. | SPEC §9.7 |
+| P5-D3 | New E2E specs are browser-neutral and run on all three Playwright projects (`verify` unchanged). If a failure is specific to one browser: stop and ask, never skip. | — |
+| P5-D4 | `EditorErrorBoundary` plus `useEditAction`: unexpected exceptions from handlers are rethrown during render and caught by the boundary. Expected `Result` errors are never thrown. | SPEC §5.2 |
+| P5-D5 | Esc clarification: while a modal, dialog or AntD popup is open, Esc only closes it and never deselects. Otherwise Esc deselects "always" (SPEC §7), including from a property input, and focus moves to the canvas. | SPEC §7 |
+
+**Defaults accepted with the plan**
+- **Canvas content is non-interactive in edit mode:** Buttons have no `href`; images render only if `safeUrl(src, "image")` is non-null, otherwise a labelled placeholder.
+- **Text newlines** render as `<br />` React children.
+- **Colour fields** use AntD `ColorPicker` (hex).
+- **Layout** is desktop-oriented.
+- **Raw stored-data downloads** are saved as `.txt`.
+- **US-6:** the exported-`<title>` check is P8.
+
+**Correctness requirements (human refinements, 2026-12-07); tested in P5**
+- **R1 Lifecycle (StrictMode):**
+  - the store is created once; the controller is created, started and disposed per effect run
+  - no reuse of a disposed controller; no duplicate listeners or timers
+  - no startup writes
+- **R2 Canvas a11y:**
+  - no nested interactive elements (leaf select target, toolbar and section header are siblings)
+  - background clicks are target-checked
+  - focus management after structural actions
+- **R3 Field drafts:**
+  - a draft exists only while the input is invalid and is tied to the `present` document; it is discarded on any document change or selection change
+  - drafts are never dispatched; coalescing is unchanged
+- **R4 Shortcuts:** ignored in editable targets, during IME composition, inside AntD popups and while any modal is open.
+- **R5 Error boundary:**
+  - expected `Result` errors are never thrown
+  - fatal fallback warns that changes after the last autosave may be lost
+  - no automatic recovery writes
+- **R6 Confirmations:**
+  - each re-checks its precondition snapshot on OK; if anything changed, it does nothing
+  - cancel changes nothing
+  - P4 consent contracts are preserved
+- **R7 URL safety:** strictly SPEC §11.5, in one implementation.
 **Delivers:** FR-1 – FR-6 (button-based moves), FR-8 – FR-12, FR-15 – FR-19 (UI). **SPEC:** §4.2, §4.5, §5, §7, §8.5, §9.4 – §9.7.
 
 **Tasks**
-- [ ] `EditorLayout` (AntD Layout): library panel, canvas, properties panel, toolbar, status bar.
-- [ ] Exhaustive renderers and icons records; `NodeFrame` (selection outline, node toolbar with move up/down, duplicate, delete).
-- [ ] Click-to-add placement rules (SPEC §8.5).
-- [ ] Property field controls generated from `fields`, with local validation, coalesce keys and blur → `breakCoalescing`.
-- [ ] Page settings form.
-- [ ] Toolbar: undo/redo (with disabled states), delete, duplicate, import/export JSON, reset (confirmation), save status.
-- [ ] `useEditorShortcuts` (SPEC §7), with editable-element and IME guards.
-- [ ] Persistence wiring: load after mount, autosave, recovery and unsupported-version banners, multi-tab banner.
-- [ ] Production store dependencies (P3-D4): a `crypto.randomUUID` `IdGenerator` and a `Date.now` `Clock` in `src/platform/` (tested), plus the `assertInvariants` flag from `NODE_ENV`, wired where the store is created. Also a UI error boundary for exceptions `applyEdit` rethrows (P3-D2).
-- [ ] Component tests (Testing Library) for fields, toolbar states, shortcuts and banners.
-- [ ] E2E: US-1, US-2, US-3, US-5, US-6, US-8, US-9, plus an axe smoke check.
+- [x] `EditorLayout` (AntD Layout): library panel, canvas, properties panel, toolbar, status bar.
+- [x] Exhaustive renderers and icons records; `NodeFrame` (selection outline, node toolbar with move up/down, duplicate, delete).
+- [x] Click-to-add placement rules (SPEC §8.5).
+- [x] Property field controls generated from `fields`, with local validation, coalesce keys and blur → `breakCoalescing`.
+- [x] Page settings form.
+- [x] Toolbar: undo/redo (with disabled states), delete, duplicate, import/export JSON, reset (confirmation), save status.
+- [x] `useEditorShortcuts` (SPEC §7), with editable-element and IME guards.
+- [x] Persistence wiring: load after mount, autosave, recovery and unsupported-version banners, multi-tab banner.
+- [x] Production store dependencies (P3-D4): a `crypto.randomUUID` `IdGenerator` and a `Date.now` `Clock` in `src/platform/` (tested), plus the `assertInvariants` flag from `NODE_ENV`, wired where the store is created. Also a UI error boundary for exceptions `applyEdit` rethrows (P3-D2).
+- [x] Component tests (Testing Library) for fields, toolbar states, shortcuts and banners.
+- [x] E2E: US-1, US-2, US-3, US-4 (buttons), US-5, US-6, US-8, US-9, plus an axe smoke check.
 
 **Acceptance criteria**
 - These user stories' acceptance criteria pass in the E2E suite on Chromium: US-1 (click paths), US-2, US-3, US-4 (button moves), US-5, US-6, US-8 and US-9.
 - No `dangerouslySetInnerHTML`.
 
-**Verification:** `npm run verify` (E2E may be limited to chromium in this phase; all browsers in P10)
+**Verification:** `npm run verify`, with E2E on all three Playwright projects (Chromium, Firefox, WebKit) as required by approved decision P5-D3. A failure in one browser is stopped and raised, never skipped. (Full NFR-6 cross-browser evidence remains P10.)
 
-**Evidence:** _not run_
+**Evidence** (final run 2026-12-07, after the manual-review correction below; macOS 13.5 arm64; Node 24.22.3; Playwright 1.57.0)
+| Check | Command | Result |
+|---|---|---|
+| Full regression | `npm run verify` | ✅ **exit 0**: format:check, lint, typecheck, test:coverage (784/784), build, E2E **69/69** (23 tests × chromium, firefox, webkit; no skip, no `.only`, no retries configured) |
+| Tests | `npm run test:coverage` (inside verify) | ✅ 45 files, **784** tests. Baseline 638 in 29 files at `47470e0`: all kept; **+146** new (core 60, platform 4, features 82 including the 1 new EditorShell test and 2 from the final review) |
+| Lint | `npm run lint` (inside verify) | ✅ 0 errors, 0 warnings |
+| Types | `npm run typecheck` (inside verify) | ✅ exit 0 |
+| Whitespace | `git diff --check` + untracked-file check | ✅ exit 0; untracked check found nothing |
+| Dependencies and thresholds | `git diff --quiet 47470e0 -- package.json package-lock.json vitest.config.mts` | ✅ exit 0 (unchanged) |
+| Forbidden patterns | grep `dangerouslySetInnerHTML`; coverage-ignore comments; `.only(`/`.skip(` in `src` and `tests` | ✅ none |
+| Stability of the multi-tab E2E | `playwright test … -g "another tab" --repeat-each` | ✅ firefox 10/10; chromium + webkit 10/10 (after the `expect.poll` fix below) |
 
-**Review checkpoint:** required, including a demonstration of the running app.
+**Coverage** (`coverage/coverage-summary.json`)
+| Layer | Lines | Branches |
+|---|---|---|
+| `src/core` (NFR-7: ≥ 90% lines, ≥ 85% branches) | **100%** (571/571) | **98.92%** (459/464) |
+| `src/state` | 100% (138/138) | 98.61% (71/72) |
+| `src/platform` | 100% (47/47) | 95.45% (21/22) |
+| `src/features` (no layer threshold) | 95.58% (476/498) | 82.12% (271/330) |
+| Overall (NFR-7: ≥ 75% lines) | 98.24% (1232/1254) | 92.56% (822/888) |
+
+Lowest feature branch coverage: `EditorShell` (server "Loading…" branch is SSR-only), `Toolbar`, `useNodeActions` and `ImportExportButtons` at 50% (no-op guards such as "nothing selected" / "no file chosen"), `usePersistenceActions` 70%, `FieldControl` 71%. Their user paths are covered by E2E; no tests were added only for coverage.
+
+**Placeholder replacements (the only changes to pre-P5 tests)**
+| Test | Before | After | Justification |
+|---|---|---|---|
+| `EditorShell.test.tsx` | `main` named "Canvas" | `region` named "Canvas" (title, both sidebars unchanged) + 1 new test (blank page = one section) | The canvas is a labelled region per SPEC §10.3; the main area now contains it |
+| `tests/e2e/smoke.spec.ts` | `canvas-placeholder` visible | canvas region visible with exactly one node | The P1 placeholder no longer exists |
+
+**Acceptance criteria → evidence**
+| Criterion | Evidence (E2E on all three browsers unless noted) |
+|---|---|
+| US-1 (click paths) | `add-select.spec.ts`: blank page → heading inside the section and selected; leaf appended to the selected section / after the selected leaf; section after the selected section |
+| US-2 | `edit-properties.spec.ts`: grouped fields, text and level edits update the canvas, invalid font size → inline error and unchanged canvas |
+| US-3 | `delete-duplicate-move.spec.ts`: Delete selects the next sibling; section duplicate copies children and selects the copy |
+| US-4 (button moves) | leaf moves across sections; move buttons disabled at the ends |
+| US-5 | `undo-redo.spec.ts`: typing burst = one undo step; delete/undo/redo via shortcuts; new edit clears redo; selection is not an undo step |
+| US-6 (editing; exported `<title>` is P8) | page settings shown without a selection; invalid language rejected |
+| US-8 | `persistence.spec.ts`: autosave + reload with empty history; corrupt data → banner and byte-identical backup; future version → "Autosave off" and storage untouched; two tabs → banner, "Replace my page" loads the newer version |
+| US-9 | `import-export.spec.ts`: versioned export with UTC filename and deep-equal document; confirmed import clears history; invalid file → specific error, no dialog, no change |
+| axe smoke (NFR-4/5 smoke) | `a11y-smoke.spec.ts`: 0 serious/critical violations, with and without a selection |
+| No `dangerouslySetInnerHTML` | grep: none in `src` or `tests` |
+
+**R1–R7 → evidence** (component tests, Vitest/jsdom)
+| Req. | Tests |
+|---|---|
+| R1 | `EditorProvider.test.tsx` under StrictMode: zero writes after mount (10 s advanced); listeners balanced; one edit → one write; unmount → no later writes; invalid data → exactly one backup; actions disabled until the controller is ready |
+| R2 | `Canvas.test.tsx`: leaf click selects only the leaf; section/canvas background clicks; toolbar actions keep the selection; Tab/Enter/Space; focus after each structural action. E2E axe: no `nested-interactive` |
+| R3 | `PropertiesPanel.test.tsx`: invalid draft discarded on undo/redo/import/reset/external load and on selection change; stays discarded after an undo → redo round trip (final-review regression test); burst = one undo step even with an invalid keystroke; blur never writes |
+| R4 | `useEditorShortcuts.test.tsx`: every shortcut; nothing in inputs, during IME, inside popups or with a dialog open; Esc in a dialog keeps the selection |
+| R5 | `EditorErrorBoundary.test.tsx`: thrown handler error → fallback; `Result` error → no fallback; no write and no timer after the fatal error |
+| R6 | `Toolbar.test.tsx`, `PersistenceBanners.test.tsx`, `useConfirm.test.tsx`: cancel changes nothing; precondition changed → nothing done + message; unchanged → exactly one call; invalid file → error without dialog |
+| R7 | `core/export/url.test.ts`: SPEC §11.5 rules and the §11.6 URL corpus |
+
+**Found and fixed during cycle 8 (E2E)**
+| Finding | Kind | Fix |
+|---|---|---|
+| axe: `color-contrast` (serious) on our hint/status grey `#8c8c8c`, AntD's default error red `#ff4d4f` (Delete button text) and placeholder colour | Real a11y defect | Our grey → `#595959`; `ConfigProvider` tokens in `EditorShell`: `colorError #cf1322`, `colorTextPlaceholder #767676` (≥ 4.5:1) |
+| axe flagged a button mid-transition (disabled → enabled colour) | Test timing | Wait until `document.getAnimations()` is empty before each scan |
+| AntD Select: `getByRole('option')` matched the hidden a11y listbox, click timed out | Test locator | Click the visible option row by title |
+| Firefox multi-tab: one-shot DOM read ran before React re-rendered (1 failure in the first full verify) | Test race | All 11 `childIds` checks use retrying `expect.poll`; repeat runs 10/10 per browser |
+| `@axe-core/playwright@4.14.1` resolves its own `playwright-core@1.65.1`, so its `Page` type differs from `@playwright/test@1.57.0` | Type mismatch only | One documented `as unknown as` cast in the test. **No dependency change.** Accepted by the human as a test-only workaround; recorded as technical debt TD-1 under ADR-011 (reassess at P10) |
+
+**Final self-review (2026-12-07, requested before the manual review)**
+Reviewed every P5 change against PRD, SPEC, PLAN, ADRs and R1–R7, looking for scope expansion, weakened assertions, stale state, lifecycle issues, unsafe persistence, accessibility regressions and unnecessary abstractions.
+| Finding | Kind | Resolution |
+|---|---|---|
+| **Stale draft could reappear (R3).** A draft was only *hidden* when `present` changed. History reuses snapshots by reference, so undo → redo made the draft's base document `present` again and the old invalid value and error came back. | Defect (display only: drafts are never dispatched, so no data was affected) | Regression test first (RED: field showed the stale value), then `useFieldEditor` *discards* the draft as soon as `present` differs (React's adjust-state-during-render pattern). GREEN. |
+| **Move buttons missing from the properties panel.** SPEC §8.5 places move up/down in the node toolbar *and* the properties panel; only the node toolbar had them. | Gap against the approved SPEC | Test first (RED), then a "Move {Label}" button group in the panel reusing `useNodeActions` and `adjacentPlacement` (no new logic). GREEN. |
+| Lint suppressions | Check | Both are `eslint-disable-next-line` for one rule on one line, each with a justification comment: `react-hooks/set-state-in-effect` (`EditorProvider.tsx`, publishing the controller the R1 lifecycle effect created) and `@next/next/no-img-element` (`renderers/index.tsx`, user URLs already passed through `safeUrl`). No file-level or blanket disables. |
+| Assertions | Check | Only the two itemised placeholder replacements touch pre-P5 tests; no assertion removed or relaxed; no ignore comments, `.only` or `.skip`. |
+| Persistence safety | Check | All writes go through the P4 controller. Consent actions re-check their precondition snapshot (R6). The fatal-error path disposes without writing (R5). Startup never writes (R1). No change to `src/core/persistence` or `src/state`. |
+| Scope | Check | No P6 (drag and drop), P7 (preview) or P8 (HTML export) code; `safeUrl` is the approved P5-D1 pull-forward. Additions beyond the task list are listed under "Recorded additions". |
+| `safeUrl` and relative URLs containing whitespace before a colon (e.g. `#intro to: x`) | Observation | Rejected, because SPEC §11.5 step 1 (whitespace in the scheme) runs before step 2 (relative URLs). This follows the SPEC order literally and fails safe; recorded as a limitation, not changed without approval. |
+
+**Recorded additions (within the approved plan)**
+- Backup-management UI (list, download, delete with confirmation) in the recovered banner, fulfilling P4-D6's "removal only by explicit user action".
+- `vitest.setup.ts`: a `ResizeObserver` stub for jsdom (test infrastructure, next to the existing `matchMedia` stub), and the antd-warning guard (manual-review correction, below).
+- `useEditorClock` exported from `EditorProvider` (export filenames use the injected clock).
+- Two line-scoped, justified lint suppressions: `react-hooks/set-state-in-effect` (publishing the controller created by the lifecycle effect, R1) and `@next/next/no-img-element` (canvas images are user URLs passed through `safeUrl`, not optimisable assets).
+- `EditorShell` gates rendering on the client with `useSyncExternalStore` (server snapshot "Loading…").
+
+**Remaining limitations and risks**
+- **Fatal error:** the fallback disposes the controller without writing, so up to the last 800 ms of edits (or anything edited while autosave was paused or off) is lost on reload. Documented in the fallback text (R5).
+- **Bare domains** such as `example.com` are unsafe per SPEC §11.5; the field warns, the canvas shows a placeholder.
+- **Desktop-oriented layout**; responsive preview is P7. Drag and drop is P6.
+- **First paint** shows "Loading…" until mount.
+- **E2E ran on the pinned 1.57.0 browsers** (risk R1; WebKit build frozen on macOS 13).
+- **Feature-layer branch coverage** is 81.79%; there is no layer threshold, and gaps are no-op guards (listed above).
+- **Exported `<title>`** check for US-6 is P8.
+- **`safeUrl` is stricter than necessary** for relative URLs with whitespace before a colon (see the final self-review). Fails safe.
+- **TD-1:** the test-only axe `Page` type cast (ADR-011).
+- **The antd-warning guard is blind inside one test** (`EditorErrorBoundary.test.tsx` replaces `console.error` to hide React's expected error logs). It renders the same components as other guarded tests. UI paths not rendered in any component test are covered only by the static grep below and the dev-console check, not by the guard.
+
+**Manual-review finding and correction (human, 2026-12-07)**
+- **Finding:** during the manual browser review, the Next.js dev overlay showed `` Warning: [antd: Divider] `type` is deprecated. Please use `orientation` instead. `` (`Toolbar.tsx:65`).
+- **API check against the installed antd 6.7.2** (`node_modules/antd/es/*/index.d.ts` and runtime warnings): `Divider.type` → `orientation`; `Space.direction` → `orientation`; `Alert.message` → `title`; the `List` component itself is deprecated (its suggested replacement `Listy` is a virtualised list).
+- **Audit of all P5 UI:**
+  - Runtime: a component-test run with full console output (`vitest --silent=false`) logged exactly those four warnings (Divider 88, Space 144, Alert 24, List 4 occurrences).
+  - Static: a grep of `src` for every `@deprecated` prop declared by the antd components we import (Space, Alert, Divider, List, Layout, Typography, Button, Tooltip, Form, Input, InputNumber, Select, ColorPicker, Switch, Modal, Flex) found the same four and nothing else.
+- **Fixes (no behaviour or design change):**
+  - `Toolbar.tsx`: `<Divider orientation="vertical" />` (2×).
+  - `FieldControl.tsx`, `PersistenceBanners.tsx`: `<Space orientation="vertical">` (7×).
+  - `PersistenceBanners.tsx`: `Alert` `message` → `title` (5×).
+  - `PersistenceBanners.tsx`: the backup list uses a plain `<ul aria-label="Backups">`/`<li>` with the same buttons and "No backups" empty text, instead of the deprecated `List`. A virtualised `Listy` would add complexity for a handful of items.
+- **Why the pipeline missed it:**
+  1. antd emits these warnings only when `NODE_ENV !== 'production'`. E2E (and its console-error check in `smoke.spec.ts`) runs against the production build, where they're stripped.
+  2. The component tests did emit them, but Vitest 5 hides console output from passing tests by default (`--silent` defaults to `passed-only`), and nothing treated a warning as a failure. A probe confirmed both: the warning reached `console.error` with `NODE_ENV=test`, and showed up only with `--silent=false`.
+- **Regression protection** (existing infrastructure, no new dependency): `vitest.setup.ts` records any `[antd…]` message passed to `console.error` or `console.warn` and **fails the test** in `afterEach`. Messages still print; nothing is suppressed.
+  - RED before the fixes: 27 tests in 4 files failed, naming the four deprecations.
+  - GREEN after: 104/104 dom-project tests, and a full-console run shows 0 antd warnings.
+  - Still detects: reintroducing `Divider type` in an isolated copy fails 5/5 Toolbar tests.
+  - The backup-list test gained assertions (list item, Download button, "No backups" after delete); none removed.
+- **Dev-mode browser check** (one-off scratchpad script, headless Chromium against the human's running `next dev` on port 3000, with its own storage): 0 console errors or warnings across the recovery banner with backup list, heading and section properties, toolbar and a confirmation modal.
+- **Lint:** the guard first used `console[level]`, which the project's `no-console` rule rejects. It was rewritten to name `console.error`/`console.warn` explicitly, with no suppression.
+
+**Review checkpoint:** required, including a demonstration of the running app (instructions in the P5 final report).
 
 ---
 
@@ -648,7 +802,7 @@ The M10 regression-test changes (above) only **add** assertions. No existing ass
 **Delivers:** FR-20, NFR-8. **SPEC:** §11.
 
 **Tasks** (test-first)
-- [ ] `escapeText`, `escapeAttr`, `safeUrl` (links and images).
+- [ ] `escapeText`, `escapeAttr`; reuse the existing `safeUrl` from `src/core/export/url.ts` (built in P5, decision P5-D1; no second URL check).
 - [ ] Add `toHtml` to `ComponentDefinition` (decision D1) and implement it for each component definition; `serializeHtml` (head, base CSS, generated class names, one `<style>`).
 - [ ] Canvas/export parity test: the same `propsToStyle` declarations appear in both.
 - [ ] Payload corpus (SPEC §11.6), with string and jsdom DOM assertions over every user-controlled field.
@@ -770,7 +924,7 @@ Fill this in at the end of each phase. Leave a cell empty rather than estimating
 | P2 | | | 1 (plan → 4 clarifications D1–D4) | 0 during implementation | The red phase (tests failing first) was confirmed in all 4 cycles. Writing the tests exposed 1 design gap: reserved node IDs (I-1). 1 lint warning. The randomized suite found no defects. | Prettier reformat; 1 lint fix | AI wrote tests and implementation; human approved the plan and D1–D4 | Time not measured |
 | P3 | | | 1 (plan → 4 decisions P3-D1 to P3-D4, approved before coding) | 0 during implementation | Red phase confirmed for history, selection and store. 2 test-authoring errors and 1 test typing error caught by the test run or typecheck and fixed in the tests; 0 implementation defects found by the oracle or mutation checks | Prettier reformat | AI wrote tests and implementation; human approved the plan and decisions | Time not measured |
 | P4 | | | 1 plan + 3 follow-up questions (P4-D1 to D4, M1–M5 at planning; D5 and D6 from a clarification/SPEC conflict; D7 as a consequence of D6), all approved before coding | 0 during implementation; 4 approvals at the recovery review | Red phase confirmed in all 6 cycles. Found during implementation: 1 library gap (Zod `__proto__` record key), 2 test-fixture or measurement errors, 1 P3 test timeout under load. Mutation: first 11/12 cleanly detected and 1 crash (M10); after the approved M10 regression test, 12/12 cleanly detected, 0 crashes, 0 survived. | Recovery after the interruption: 1 leftover mutant restored; mutation run redone in isolation (once more after a classifier parsing bug) | AI wrote tests, implementation and the mutation tooling; human approved decisions, clarifications and the recovery plan | Time not measured |
-| P5 | | | | | | | | |
+| P5 | | | 2 plan rounds (P5-D1 to D4, then R1–R7) + 1 question (P5-D5), all before coding | 0 during implementation | Unit/component: test-authoring errors caught by runs, lint or typecheck (harness structure, timers under AntD, jsdom gaps, a wrong expected string, one bogus test rewritten). E2E/axe: 1 real a11y defect (contrast, 3 colour sources); 3 test-authoring issues (axe timing, Select locator, Firefox race) | Contrast fix + test fixes; 1 full `verify` re-run | AI wrote tests, implementation and E2E; human approved plan, decisions and refinements | Final self-review found 2 more (R3 stale draft after undo → redo; SPEC §8.5 panel move buttons), both fixed test-first. Manual review found 1 more: antd deprecation warnings (4 APIs), invisible to the pipeline; fixed, plus a test guard. Time not measured |
 | P6 | | | | | | | | |
 | P7 | | | | | | | | |
 | P8 | | | | | | | | |
