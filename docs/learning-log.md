@@ -516,6 +516,52 @@ Checking those against SPEC found one more conflict: SPEC §7 says Esc deselects
 
 **Human review and approval (2026-12-07):** a manual browser review passed all 13 checks. The human approved the implementation and all five reported decisions: the `core/model/drop.ts` location, the SPEC §8.2/§8.4 wording (including Tab cancelling a keyboard drag), the footer-scoped status-bar E2E query, the jsdom `scrollIntoView` stub with the per-file test timeout, and the handle/root-gap layout. Implementation commit: `58052cb` ("Complete Phase 6 drag-and-drop implementation"; not pushed). No manual-review findings needed correction, unlike P5.
 
+### P7 — Responsive preview and preview mode (2026-12-07)
+
+**Approved before implementation.** Revision 1 proposed P7-D1 to D8. The review asked for five refinements: whole-selector `:where()` with a scope contract and proof that AntD controls are unaffected; disabling the breakpoint selector during drags instead of assuming it can't be used; keeping 1280 × 720 and narrow-viewport coverage alongside the new 1920 × 1080 default; a consistent preview lifecycle (mounted-but-inert panels, the banner exceptions, both scroll axes clamped); and honest overflow claims. A final clarification fixed the breakpoint rule: one chosen inside preview is kept on exit.
+
+**Lesson (planning):** "Impossible" states need a guard, not an argument. The first revision reasoned that a breakpoint change during a drag couldn't happen; the review asked for it to be prevented and tested, which cost two lines and a regression test.
+
+**Implementation (test-first):**
+1. **Core:** `core/export/baseStylesheet.ts`, pinned by 21 tests (scope contract, rule set, selector structure, safety).
+2. **Preview UI:** breakpoint constants, `BreakpointSelector`, `PreviewBar`, `PreviewContent`; frame and preview branch in `Canvas`; preview header, hidden-and-inert panels, scroll and focus in `EditorLayout`; Esc-only shortcuts in preview; library items not draggable in preview. 16 integration tests with the real store, the drag provider and StrictMode.
+3. **E2E:** 20 tests × 3 browsers at three viewports.
+
+**What AI assistance got right and wrong**
+- The store already had the UI slice from P3, so the feature needed no state work. Checking that first kept the plan small.
+- **Design error caught by writing the test:** the approved plan wrapped `*::before` inside `:where()`, which CSS forbids (the whole selector would be dropped silently). Writing the selector-structure test exposed it; the rule now keeps the pseudo-element suffix outside and the deviation is reported.
+- AntD `Segmented` looked like the natural control but adds a second tab stop; reading its source before using it led to the approved fallback.
+- E2E authoring repeated a known P6 pitfall (pressing arrows before dnd-kit attaches its keyboard listeners) and used `check()` on visually hidden AntD radios. **Lesson:** shared E2E helpers (keyboard pick-up, choose-by-label) should be reused rather than re-written per spec.
+- The first "oversized content" example (300 px padding at 375 px) didn't overflow, because the text wrapped. The test failing was itself evidence that the normal responsive behaviour works; the limitation test now uses the 400 px maximum.
+
+**Results, first submission:** `npm run verify` exit 0; 947/947 unit and component tests (+37); E2E 165/165 (105 baseline + 60); new modules 100% covered; dependencies, lockfile and thresholds unchanged.
+
+**Manual review round 1: not approved.** The human found the header toolbar clipped and overlapping the editor at common window sizes, a misaligned title, and a partly hidden footer status, none of which the 165 green E2E tests caught.
+- **Root cause (reproduced before changing code):** AntD's `Layout.Header` has a fixed 64 px height and line-height. The two P7 controls made the toolbar wrap below ~1440 px. The two rows (66 px each, from the inherited line-height) were centred in 64 px: half above the viewport, half over the work area. The footer itself was never clipped; the Next.js dev indicator was drawn over it (dev server only).
+- **Fix:** the header grows with its content (`height: auto`, `minHeight: 64`, `lineHeight: normal`), and the dev indicator moved to bottom-right. Two small changes; no redesign.
+- **Lesson (testing):** role and visibility assertions (`toBeVisible`) pass for an element that is off-screen or painted over. Layout regressions need geometry: boxes inside the viewport and container, plus `elementFromPoint` hit-tests. The new `editor-layout.spec.ts` checks this at four viewports and failed 6/8 before the fix.
+- **Lesson (process):** P7 changed the E2E default viewport to 1920 × 1080, the one size where the toolbar still fits. The narrower describe blocks tested the canvas, not the header. When a change adds chrome, check the chrome at the narrowest supported window, not just the feature.
+
+**Manual review round 2: compact toolbar.** The header fix was confirmed. The human asked for a compact, three-group toolbar (title and icon-only history/node actions | device-icon width selector, centred | file actions and a primary Preview), on one row at 1920, 1440 and 1280 px.
+- **Approach:** one shared `HeaderBar` layout for both modes; equal-growth side groups centre the selector without measuring anything in JS. Accessible names are kept through `aria-label` and icon labels, so no existing test selector changed.
+- **What the gate caught:** the primary button style failed the existing axe tests (AntD's primary blue with white text is 4.1:1). After that fix, axe also failed on a *hovered* default button ("Exit preview" now sits under the pointer that clicked "Preview"): AntD's hover blue is 3.0:1. **Lesson:** a pure "styling" change can be an accessibility change. Keeping axe in the E2E suite caught both defects, which visual review had not. Fixing it with header-scoped tokens kept the change inside the requested scope; the app-wide hover colour is recorded as a pre-existing limitation instead of being changed silently.
+- **Process slip:** I ran a screenshot script (a second production server) while `verify` was running. A timing-sensitive undo test failed once in Firefox. It passed 40/40 in isolation and in a clean full run. **Lesson:** never run extra load during a gate; when a failure appears, isolate and repeat before blaming or fixing anything.
+
+**Manual review round 3: auto-fit canvas.** The human found horizontal scrolling of the fixed-width Desktop frame inconvenient and asked for an evaluation before any code.
+- **Decision reversed with evidence:** P7-D2 had rejected transforms because they "distort dnd-kit pointer coordinates". Re-reading our own drag code showed that this was true of dnd-kit's sortable transforms, which we never used; our hit-testing compares on-screen rects with on-screen pointer positions, so it is scale-invariant. **Lesson:** record *why* a rule exists precisely enough to re-check it; an imprecise rationale ("transforms break dnd-kit") nearly kept a worse UX.
+- **Approach:** transform + sizer + `ResizeObserver`, chosen over CSS `zoom` (re-lays out at scaled lengths, so wrapping could change) and a scaled iframe (cross-document drag and drop). The page is always laid out at its logical width, and an E2E test compares node positions ÷ scale at 100% and 54%.
+- **Subtle ordering:** scroll restoration must see the new scale. The canvas applies it directly in its own layout effect (children's run first); the layout computes the same `fitScale` from a live measurement instead of reading React state, which would be one commit late.
+- **A round 2 defect surfaced here:** a header tooltip in the wrapped header could cover and block "Preview" (AntD keeps hovered tooltips open). It was intermittent (2/15). My first regression test passed *without* the fix, so it proved nothing. I reproduced the failure under `--repeat-each`, then wrote a deterministic `elementFromPoint` test that fails without the fix in all three browsers. **Lesson:** a regression test only counts once it has been seen failing.
+- **Test-design slips:** an overflow example too small to exceed the free space around the scaled frame, and measuring an indicator's padding box. Both were caught by reading the failure, not by loosening the assertion.
+
+**Results after round 3:** `npm run verify` exit 0 (run alone); 963/963 unit and component tests; E2E 249/249; coverage 98.37% lines; dependencies, lockfile and thresholds unchanged.
+
+**Final approval (human, 2026-12-07):** the manual browser review passed. The human explicitly approved Phase 7, including the compact toolbar, responsive preview mode and auto-fit canvas scaling (P7-D1 to P7-D9, the breakpoint clarification, the three manual-review rounds and the three approved assertion changes). Committed as a single commit, "Complete Phase 7 responsive preview, compact toolbar, and auto-fit canvas" (not pushed; the hash is in the git history and the closeout report). Unlike P6, P7 needed three post-implementation review rounds. **Lesson:** the automated gate proved behaviour, but only the human looking at real windows found the layout and usability problems; geometry and scale tests now guard what was found.
+
+**Results after the round 2 refinement:** `npm run verify` exit 0; 952/952 unit and component tests; E2E 195/195; coverage 98.39% lines; dependencies, lockfile and thresholds unchanged.
+
+**Results after the round 1 correction** (2026-12-07; details in PLAN P7): `npm run verify` exit 0; 947/947 unit and component tests; E2E 189/189 (165 + 24 layout); coverage unchanged (98.38% lines); dependencies, lockfile and thresholds unchanged.
+
 ## 5. Practical learning outcomes (template per phase)
 ```
 ### Pn — <title> (<date>)

@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildDoc } from '@/core/model/__fixtures__/builders';
@@ -7,6 +7,7 @@ import { serializeEnvelope } from '@/core/persistence/envelope';
 import { STORAGE_KEY } from '@/core/persistence/storage';
 import type { EditorStore } from '@/state/editorStore';
 import { useEditorStore } from './EditorProvider';
+import { ImportExportButtons } from '../persistence/ImportExportButtons';
 import { StatusBar } from './StatusBar';
 import { renderEditor } from './testing/renderEditor';
 import { Toolbar } from './Toolbar';
@@ -107,6 +108,66 @@ describe('Toolbar', () => {
       expect(store!.getState().history).toBe(before);
       expect(screen.getByText(/changed while the dialog was open/)).toBeInTheDocument();
     });
+  });
+});
+
+describe('compact toolbar layout (P7 review refinement)', () => {
+  const group = (name: 'start' | 'center' | 'end') =>
+    screen
+      .getByRole('toolbar', { name: 'Editor actions' })
+      .querySelector<HTMLElement>(`[data-header-group="${name}"]`)!;
+  const hover = (element: HTMLElement) =>
+    act(() => {
+      fireEvent.mouseEnter(element);
+      vi.advanceTimersByTime(500);
+    });
+
+  it('groups the controls: history and node actions | width | file actions and Preview', () => {
+    renderEditor(<Toolbar extra={<ImportExportButtons />} />, {
+      initial: { [STORAGE_KEY]: serializeEnvelope(doc, 'x') },
+    });
+    const names = (element: HTMLElement) =>
+      within(element)
+        .getAllByRole('button')
+        .map((control) => control.getAttribute('aria-label') ?? control.textContent?.trim());
+    expect(names(group('start'))).toEqual(['Undo', 'Redo', 'Duplicate', 'Delete']);
+    expect(within(group('center')).getByRole('radiogroup', { name: 'Preview width' })).toBeTruthy();
+    expect(names(group('end'))).toEqual(['Import JSON', 'Export JSON', 'New page', 'Preview']);
+  });
+
+  it('Undo, Redo, Duplicate and Delete are icon-only, with accessible names and tooltips', () => {
+    setup();
+    for (const name of ['Undo', 'Redo', 'Duplicate', 'Delete']) {
+      expect(button(name).textContent?.trim()).toBe('');
+      expect(button(name).querySelector('svg')).not.toBeNull();
+    }
+    editTitle();
+    act(() => store!.getState().select('h1'));
+    const tooltips: Record<string, RegExp> = {
+      Undo: /^Undo \(Ctrl\/⌘ \+ Z\)$/,
+      Duplicate: /^Duplicate \(Ctrl\/⌘ \+ D\)$/,
+      Delete: /^Delete \(Delete\)$/,
+    };
+    for (const [name, text] of Object.entries(tooltips)) {
+      hover(button(name));
+      expect(screen.getByRole('tooltip', { name: text })).toBeInTheDocument();
+    }
+    fireEvent.click(button('Undo'));
+    hover(button('Redo'));
+    expect(
+      screen.getByRole('tooltip', { name: /^Redo \(Ctrl\/⌘ \+ Shift \+ Z\)$/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('Preview is the primary action and keeps its visible label', () => {
+    renderEditor(<Toolbar extra={<ImportExportButtons />} />, {
+      initial: { [STORAGE_KEY]: serializeEnvelope(doc, 'x') },
+    });
+    expect(button('Preview')).toHaveClass('ant-btn-primary');
+    expect(button('Preview')).toHaveTextContent('Preview');
+    for (const name of ['Import JSON', 'Export JSON', 'New page']) {
+      expect(button(name)).not.toHaveClass('ant-btn-primary');
+    }
   });
 });
 

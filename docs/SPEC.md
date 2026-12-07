@@ -338,6 +338,8 @@ An "editable element" is any `input`, `textarea`, `select` or `[contenteditable]
 
 **Clarification (approved P6-D4, 2026-12-07):** while a drag is active, **every** editor shortcut is ignored (not only undo/redo), and so is any keydown the drag sensor has already handled (`defaultPrevented`, e.g. Esc cancelling a drag). See §8.4 for the other controls.
 
+**Clarification (approved P7-D5, 2026-12-07):** in preview mode only Esc acts: it exits preview and does **not** deselect (the selection is kept for the return to editing). Every other shortcut is ignored in preview. The modal/popup rule above still takes precedence.
+
 ---
 
 ## 8. Drag and drop (FR-2, FR-6, FR-7)
@@ -367,6 +369,7 @@ An "editable element" is any `input`, `textarea`, `select` or `[contenteditable]
   - Section header strip → the root, at that Section's index or index + 1, by midpoint
   - `root-gap:i` → the root at `i`
   - canvas background or outside the canvas → `null`
+- **Scale-invariant (P7-D9):** zone rects (`getBoundingClientRect`) and pointer positions (`clientX/Y`) are both screen coordinates that already include the canvas scale, and uniform scaling keeps the "smallest zone" order. The `DragOverlay` chip renders outside the scaled frame (full size), and the 6 px activation distance is measured on screen. Keyboard drags move by slots, not coordinates.
 - Whether a slot is allowed is decided only by `resolveDrop`. So a Section over a leaf or a Section body ("Section into Section") and a leaf over a root gap or Section header are rejected. When the result is `null`, the overlay shows "Not allowed here" and dropping does nothing.
 
 ### 8.4 Lifecycle
@@ -378,7 +381,7 @@ An "editable element" is any `input`, `textarea`, `select` or `[contenteditable]
 | `onDragCancel` (Esc) | Nothing changes; no history entry |
 
 - **Screen-reader announcements:** dnd-kit's own announcements are silenced (they only know the `over` ID, which our targeting doesn't use). An editor-owned `aria-live="assertive"` region announces pick-up, every prospective position, "cannot be dropped here", the result and cancellation, with 1-based human-readable labels such as "Heading: Welcome moved to Section 2, position 1." dnd-kit's screen-reader instructions are kept on the handles. dnd-kit still renders its own (silent) `role="status"` region, so tests address the status bar through its footer.
-- **While a drag is active (approved P6-D4),** every control that changes the document is disabled: Undo, Redo, Duplicate, Delete, New page, Import JSON, node-toolbar and properties-panel move/duplicate/delete buttons, all property fields, library click-to-add, and the persistence banner actions. All editor shortcuts are ignored (§7). Read-only actions (Export JSON, downloads, selection) stay available. Drag state lives in the feature layer, not the store. A snapshot guard rejects the drop if the document changed anyway. Drop, cancel and unmount always restore normal interaction.
+- **While a drag is active (approved P6-D4),** every control that changes the document is disabled: Undo, Redo, Duplicate, Delete, New page, Import JSON, node-toolbar and properties-panel move/duplicate/delete buttons, all property fields, library click-to-add, and the persistence banner actions. All editor shortcuts are ignored (§7). Read-only actions (Export JSON, downloads, selection) stay available. The breakpoint selector and the "Preview" button are also disabled during a drag (approved P7-D7), so the layout cannot change under an active drag; drop, cancel and unmount re-enable them. Drag state lives in the feature layer, not the store. A snapshot guard rejects the drop if the document changed anyway. Drop, cancel and unmount always restore normal interaction.
 
 ### 8.5 Non-drag alternatives
 - **Move up/down buttons** (node toolbar and properties panel) use `canPlace`:
@@ -519,15 +522,38 @@ When notices are set, replaced and cleared:
 | Mobile | 375 px |
 
 ### 10.2 Canvas frame
-The canvas renders inside a fixed-width frame centered in the work area. If the work area is narrower than the frame, it scrolls horizontally. **CSS transform scaling is not used**, because transforms distort dnd-kit pointer coordinates.
+The canvas renders inside a frame of the breakpoint's **logical width**, centred in the work area and **scaled down to fit** when the work area is narrower (approved P7-D9, 2026-12-07; supersedes the earlier "fixed width, horizontal scroll, no transform scaling" rule). The page is always laid out at the logical width; only its drawing is scaled, so wrapping and layout are identical at every scale.
+
+**Auto-fit (approved P7-D9):**
+- **Scale:** `scale = min(1, available ÷ logical)`, rounded down to a thousandth (`features/editor/canvas/fit.ts`). "Available" is the work area's content width (inside its padding and scrollbar gutter). The frame is **never upscaled** above 100%, and there is **no minimum** scale. When nothing can be measured, the scale is 1.
+- **Rendering:** the frame keeps `width` = 1280/768/375 px and gets `transform: scale(s)` from its top-left corner (`transform: none` at 100%). A transform doesn't change the layout box, so a sizer wrapper takes the scaled size (logical width × s by frame height × s) and is centred. The frame's minimum height is the visible height ÷ s, so it fills the work area at any scale.
+- **Recalculated** on every breakpoint or mode change (synchronously, before paint) and by `ResizeObserver` on the work area and the frame: window resizes, panels shown or hidden, content changes. The work area has `scrollbar-gutter: stable`, so a vertical scrollbar appearing can't change the scale and make the layout oscillate.
+- **No frame-caused horizontal scrolling.** Vertical scrolling is unchanged. **Genuine content overflow is not hidden:** the frame still doesn't clip, and content beyond it is drawn at the same scale and still produces scrollbars when it exceeds the free space.
+- **UI state only:** the scale is never stored, never in history and never autosaved.
+- **Both modes:** applies in edit and preview mode (preview hides the panels, so it usually has more room).
+- **Footer indicator:** "Canvas N%" (whole percent, rounded down, so 100% always means unscaled), read-only, on the right of the footer and **outside** the save-status live region. Its end margin keeps it clear of the Next.js development indicator.
+- **Why a transform is safe here:** the earlier concern ("transforms distort dnd-kit pointer coordinates") applies to dnd-kit's own transform-based sorting, which this editor doesn't use. Targeting compares drop-zone `getBoundingClientRect()`s with pointer client coordinates (§8.3), and both already include the transform. An iframe and CSS `zoom` were rejected: the iframe needs cross-document drag and drop, and `zoom` re-lays out the page at scaled lengths, which can change wrapping.
+
+**Details (approved P7-D1, P7-D2):**
+- The canvas region itself is the frame: exactly the breakpoint's logical width, **no inner padding** (frame width = page width) and **no clipping** (`overflow: visible`). The work area keeps its padding; it scrolls vertically, and horizontally only for genuine content overflow (P7-D9).
+- The breakpoint and mode are UI state in the store (§5): never recorded in history, never autosaved, not persisted. A reload starts on Desktop in edit mode.
+- The selector is a radio group labelled "Preview width" (Desktop, Tablet, Mobile), in the editor toolbar and in the preview bar.
 
 ### 10.3 Content isolation
 - Page content renders under `.aiwb-canvas`, which has a scoped base reset (box-sizing, margins, `img { max-width: 100% }`) and the same base CSS as the export.
 - AntD styles are class-scoped (CSS-in-JS) and do not target bare elements inside the canvas.
 - The canvas content area is `role="region"` with an accessible label.
+- **Shared base stylesheet (approved P7-D3):** `core/export/baseStylesheet.ts` exports `baseStylesheet(scope)`. The canvas uses it with `.aiwb-canvas`; the P8 export must call the same function (never copy its rules). Changing the rules is a SPEC change.
+  - **Scope contract:** a single lowercase class selector (`/^\.[a-z][a-z0-9-]*$/`) or the `body` type selector; anything else throws (programmer error).
+  - **Rules:** `box-sizing: border-box` on the scope, its descendants and their `::before`/`::after`; `margin: 0` on `h1–h6`, `p`, `figure`; `img { max-width: 100%; height: auto }`; `overflow-wrap: break-word` on `h1–h6` and `p` only (not inherited by editor chrome).
+  - **Zero specificity:** each complete selector is wrapped in one `:where(...)`, so inline component styles and Ant Design classes always win. Only the `::before`/`::after` suffix sits outside, because CSS does not allow pseudo-elements inside `:where()` (specificity 0,0,1, still below any class).
+  - The output is deterministic and contains no `<`, `!important` or `@media`. It is rendered as the text of a `<style>` element (no `dangerouslySetInnerHTML`).
+  - Verified not to change Ant Design controls inside the canvas (E2E compares their computed styles with the stylesheet enabled and disabled).
 
 ### 10.4 Known limitation and migration path
 - `@media` queries respond to the browser viewport, not the frame width. The MVP therefore relies only on **intrinsic responsiveness**: percentage widths, `max-width: 100%`, and `flex-wrap: wrap` for row Sections. These behave identically in the frame and in the exported page, so the preview is faithful.
+- **Content overflow (approved P7 revision 2):** normal responsive content adapts (row Sections wrap, images are capped at their container, long words in headings and paragraphs break). Arbitrary **oversized user-configured content is not prevented**: e.g. Section padding or gap larger than the frame, large Button padding or a long unbreakable Button label, very large font sizes. Such content overflows the frame **visibly** (the frame does not clip), as it would in the exported page. Values are not clamped; property ranges are unchanged.
+- **Auto-fit side effects (P7-D9, accepted):** editor chrome inside the frame (selection outlines, drop indicators, focus rings, drag handles, node toolbars, Section labels) scales with the page. At low scales (e.g. Desktop at ~34% in a 1024 px window with both panels open) these and the text become small. Every node action is also available in the Properties panel and by keyboard. Text may look slightly softer at fractional scales. A separate unscaled overlay for chrome is a possible later improvement, not part of P7.
 - If per-breakpoint overrides are added later:
   1. Change the schema so style becomes `{ base, tablet?, mobile? }` (needs `schemaVersion` 2 and a migration).
   2. Either render the preview in an `<iframe srcDoc>` using the HTML serializer output (real media queries), or use CSS container queries on the frame.
@@ -536,6 +562,16 @@ The canvas renders inside a fixed-width frame centered in the work area. If the 
 - Renders the content without `NodeFrame` and hides the panels.
 - The breakpoint selector stays available.
 - Esc or the "Exit preview" button returns to edit mode, with selection and scroll position preserved.
+
+**Lifecycle (approved P7-D4 to P7-D6, 2026-12-07):**
+- The canvas renders only the renderers: `NodeFrame`, drag handles, node toolbars, select targets and root gaps are unmounted. An empty page previews as an empty frame.
+- The header shows a preview bar ("Preview actions": breakpoint selector and "Exit preview") instead of the editor toolbar.
+- The library and properties panels stay **mounted but hidden** (`display: none` and `inert`): property drafts and panel scroll survive, and nothing in them can be focused, clicked or dragged. Library items are also disabled as dnd-kit draggables in preview.
+- **Read-only:** editing shortcuts are ignored (§7), canvas clicks never change the selection, and no drag can start. The Button renderer never navigates.
+- **Exceptions:** the persistence banners and status bar stay visible, and the banner actions stay usable because they protect data and are already confirmation-gated: Load newer version, Keep mine, Discard stored data, Reset storage, Delete backup, and the downloads. A confirmed load replaces the document as usual and the preview shows it.
+- **Breakpoint:** a breakpoint chosen inside preview is **kept** on exit; it is never reset to the one used before preview.
+- **Scroll:** entering preview saves the work area's horizontal and vertical scroll positions **in page units** (pixels ÷ the current scale) and shows the preview from the top-left. On exit, the canvas first applies the edit-mode scale, then both positions are restored as page units × the current scale, each clamped to its current valid range, so they stay correct even if the scale changed meanwhile (e.g. a window resize during preview). The restore happens once, so later content-size changes (e.g. an image still loading) can shift the position slightly.
+- **Focus:** entering focuses "Exit preview"; exiting focuses "Preview". Nothing is focused automatically on load, and StrictMode's repeated effects do nothing extra.
 
 ---
 

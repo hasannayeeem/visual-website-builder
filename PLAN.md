@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Current phase | **P6 complete (approved and committed 2026-12-07). P7 — Responsive preview not started; it needs plan approval.** |
+| Current phase | **P7 complete (approved and committed 2026-12-07). P8 — Secure HTML export not started; it needs plan approval.** |
 | Last updated | 2026-12-07 |
 | Requirements / design | [PRD](./docs/PRD.md) · [SPEC](./docs/SPEC.md) · rules in [AGENTS.md](./AGENTS.md) |
 
@@ -25,7 +25,7 @@
 | P4 | Persistence, validation pipeline, JSON import/export | P2, P3 | ✅ Done (approved 2026-12-07) |
 | P5 | Editor UI, properties, page settings, shortcuts | P3, P4 | ✅ Done (approved 2026-12-07; commit `a7255af`) |
 | P6 | Drag and drop | P5 | ✅ Done (approved 2026-12-07; commit `58052cb`) |
-| P7 | Responsive preview and preview mode | P5 | ⬜ Not started |
+| P7 | Responsive preview and preview mode | P5 | ✅ Done (approved 2026-12-07; single commit "Complete Phase 7 responsive preview, compact toolbar, and auto-fit canvas") |
 | P8 | Secure HTML export | P2 (core), P5 (UI trigger) | ⬜ Not started |
 | P9 | Inspector | P2, P5, P8 (`safeUrl`) | ⬜ Not started |
 | P10 | Hardening: E2E, a11y, performance, cross-browser | P5–P9 | ⬜ Not started |
@@ -821,18 +821,158 @@ Defaults accepted with the plan: Section interiors are invalid targets for Secti
 **Goal:** Canvas width switching and a chrome-free preview.
 **Delivers:** FR-13, FR-14. **SPEC:** §10.
 
-**Tasks**
-- [ ] Breakpoint selector; fixed-width frame; horizontal scroll (no transform scaling).
-- [ ] Scoped `.aiwb-canvas` base CSS shared with the export base stylesheet.
-- [ ] Preview mode (no `NodeFrame`); Esc to exit, preserving selection and scroll.
-- [ ] Confirm breakpoint and mode changes create no history entries.
-- [ ] E2E: US-7.
+**Approved decisions (human, 2026-12-07; plan revision 2 plus one clarification).** SPEC §7, §8.4 and §10 are updated accordingly.
+| ID | Decision | Docs |
+|---|---|---|
+| P7-D1 | Reuse the store's `ui.breakpoint`/`ui.mode`: UI state, never in history, never autosaved, not persisted (reload → Desktop, edit). | SPEC §10.2 |
+| P7-D2 | The canvas region is the frame: exactly 1280/768/375 px (logical), centred, no inner padding, no clipping. ~~No transforms; the work area scrolls horizontally.~~ Superseded by P7-D9 (2026-12-07). | SPEC §10.2 |
+| P7-D3 | `core/export/baseStylesheet(scope)`: scope contract (one lowercase class or `body`), four rules, each full selector in one `:where()`; shared with P8. | SPEC §10.3 |
+| P7-D4 | Preview: renderers only; preview bar replaces the toolbar; panels mounted but hidden (`display: none` + `inert`); banners and status bar stay. | SPEC §10.5 |
+| P7-D5 | Preview is read-only (Esc exits without deselecting; other shortcuts ignored; canvas clicks keep the selection; no drags), except the confirmation-gated persistence banner actions. | SPEC §7, §10.5 |
+| P7-D6 | Focus and scroll: save both scroll positions on entering, restore them clamped on exit; focus "Exit preview" / "Preview"; nothing on mount. **Clarification:** a breakpoint chosen inside preview is kept on exit. | SPEC §10.5 |
+| P7-D7 | Breakpoint selector "Preview width"; it and "Preview" are disabled during a drag. | SPEC §8.4, §10.2 |
+| P7-D8 | E2E default viewport 1920 × 1080; representative coverage kept at 1280 × 720 and added at 1024 × 768. | `playwright.config.ts` |
+| P7-D9 | Auto-fit (review round 3, approved 2026-12-07): the frame is drawn at `scale = min(1, available ÷ logical)` with a CSS transform and a sizer. No minimum scale. A read-only "Canvas N%" indicator on the right of the footer, outside the live region. Canvas controls scale with the page (no overlay layer). Applies in edit and preview mode. No iframe, no dependency. | SPEC §8.3, §10.2, §10.4, §10.5 |
 
-**Acceptance criteria:** All US-7 criteria pass; row Sections wrap at 375 px.
+**Tasks**
+- [x] Breakpoint selector; logical-width frame ~~with horizontal scroll (no transform scaling)~~, scaled to fit the work area, never above 100% (P7-D9).
+- [x] Scoped `.aiwb-canvas` base CSS shared with the export base stylesheet.
+- [x] Preview mode (no `NodeFrame`); Esc to exit, preserving selection and scroll.
+- [x] Confirm breakpoint and mode changes create no history entries.
+- [x] E2E: US-7.
+
+**Acceptance criteria:** All US-7 criteria pass; row Sections wrap at 375 px. Added by P7-D9: no frame-caused horizontal scrolling at 1920/1440/1280/1024 in edit and preview mode; layout identical at every scale; pointer and keyboard drag and drop accurate at fractional scales.
 
 **Verification:** `npm run verify`
 
-**Evidence:** _not run_
+**Evidence** (2026-12-07, Node 24, macOS 13):
+| Command / check | Result | Key numbers |
+|---|---|---|
+| `npm run verify` | ✅ exit 0 | format, lint (0 warnings), typecheck, coverage, build, E2E all passed |
+| Unit + component (Vitest, in verify) | ✅ 947/947 in 52 files | 910 baseline kept, +37: `baseStylesheet` 21, preview/layout/drag-guard integration 16 |
+| Coverage (thresholds unchanged) | ✅ | overall 97.35% statements / 91.79% branches / 98.38% lines; `core/export`, `features/editor/preview`, `features/editor/canvas` 100% |
+| E2E (Playwright, Chromium + Firefox + WebKit) | ✅ 165/165 (first run) | 105 baseline kept (assertions unchanged, now at 1920 × 1080) + `responsive-preview.spec.ts` 20 × 3: 11 at 1920 × 1080, 7 at 1280 × 720, 2 at 1024 × 768 |
+| Red phase | ✅ confirmed | `baseStylesheet.test.ts` and `preview.test.tsx` failed (modules missing) before implementation |
+| `git diff --check` + untracked files | ✅ | no whitespace errors |
+| `git diff --quiet 2ad1adb -- package.json package-lock.json vitest.config.mts` | ✅ exit 0 | no dependency, lockfile or threshold change |
+| Grep: `dangerouslySetInnerHTML`, `.only`/`.skip`, `eslint-disable`, `@ts-ignore` in changed/new code | ✅ none | |
+
+**Manual review round 1 (human, 2026-12-07): not approved, 4 layout defects.**
+| # | Reported | Reproduced (Playwright, real layout, 3 browsers × 1920/1440/1280/1024) | Root cause |
+|---|---|---|---|
+| 1 | Toolbar buttons vertically clipped | Yes at 1440, 1280, 1024 (all browsers); not at 1920. "Undo" at y = −18.5, first row above the viewport | AntD `Layout.Header` has a fixed `height: 64px` and `line-height: 64px`. P7 added the selector and "Preview" (~330 px), so the toolbar wraps below ~1440 px. The 2-row toolbar (132 px, each row ~66 px because every item inherits the 64 px line-height) was centred in the 64 px header: it spilled 34 px above the viewport and 34 px over the work area below. |
+| 2 | Wrapped "Preview" row not accommodated | Yes: second row at y 50–82 painted over the canvas/panels (header ends at 64) | Same cause: fixed header height. |
+| 3 | Title and controls misaligned | Yes: title centred at 32 px, rows at −2 and 66 | Same cause. |
+| 4 | Footer status partially clipped | App layout: no (footer 31 px, fully inside the viewport, no page scroll, in all 12 measurements). Dev server: yes, the Next.js dev indicator (default bottom-left) is drawn over "All c…" | Dev-only overlay, not the app layout; production builds have no indicator. |
+
+**Correction (test-first):**
+- **Red:** new `tests/e2e/editor-layout.spec.ts` (4 viewports × edit/preview) asserts real geometry and hit-testing: every header control and the title lie inside the viewport *and* the header, `elementFromPoint` at each control's centre and inset corners hits the control (nothing clipped or painted over it), controls in one row share a vertical centre, the title is centred in the header, the work area starts below the header, the footer save status is inside the viewport and unobscured, the page itself doesn't scroll, and real clicks on "Add Heading", "Undo" and "Mobile" work. Before the fix: 6/8 failed in Chromium (all viewports below 1920).
+- **Fix 1** (`EditorLayout.tsx`, header style only): `height: auto`, `minHeight: 64`, `lineHeight: normal`, `paddingBlock: 8`. Single row: unchanged 64 px. Wrapped: 85 px, both rows visible, the editor below shrinks (flex column, 100vh). No other style, component or AntD theme change.
+- **Fix 2** (`next.config.ts`, dev only): `devIndicators: { position: 'bottom-right' }`, so the Next.js indicator no longer covers the save status. Not testable in the production-build E2E; checked by manual review.
+- **Green:** layout spec 24/24 and preview spec 60/60 on all three browsers, then the full gate (below).
+
+| Command / check (after correction) | Result | Key numbers |
+|---|---|---|
+| `npm run verify` | ✅ exit 0 | format, lint (0 warnings), typecheck, coverage, build, E2E |
+| Unit + component | ✅ 947/947 in 52 files | unchanged (layout behaviour is not observable in jsdom) |
+| Coverage (thresholds unchanged) | ✅ | overall 97.35% statements / 91.79% branches / 98.38% lines (unchanged) |
+| E2E, Chromium + Firefox + WebKit | ✅ 189/189 | 165 previous + `editor-layout.spec.ts` 8 × 3 = 24 |
+| Header height (production build, Chromium) | ✅ | 64 px at 1920 × 1080; 85 px (2 rows) at 1440 × 900, 1280 × 720, 1024 × 768 |
+
+**Manual review round 2 (human, 2026-12-07): header fix confirmed; compact toolbar requested before closeout.** The toolbar was functional but too wide: "Preview" wrapped to a second row at common desktop widths.
+
+**Refinement (presentation only, test-first):**
+- **`HeaderBar.tsx` (new):** the shared header layout for edit and preview mode. It has three groups: start (title, then Undo/Redo and Duplicate/Delete), centre (width selector) and end (Import JSON, Export JSON, New page, Preview; in preview mode, "Exit preview"). Both side groups grow equally from zero, so the selector is centred in the header whenever each side fits in its half. A group never wraps internally, so on narrow windows whole groups move to a second row and the header grows (round 1 fix kept).
+- **Toolbar:** Undo, Redo, Duplicate and Delete are icon-only buttons in two `Space.Compact` pairs. Their accessible names are unchanged ("Undo", …, via `aria-label`), and each has a tooltip with its shortcut. "Preview" is `type="primary"`. The `toolbar-*` test IDs, disabled rules and drag guards are unchanged.
+- **Selector:** AntD `DesktopOutlined`/`TabletOutlined`/`MobileOutlined` icons; the icon's label names each radio ("Desktop", …). Tooltips add the width ("Mobile (375 px)"). It now uses the default control height (32 px, same as the buttons); it is still a radio group, with arrow keys, one tab stop, checked state and drag-disable unchanged.
+- **The title** moved into the bar's start group (it was a sibling before), so centring is measured against the whole header. It is still the page's only `h1`.
+- **Contrast (found by the existing axe tests, not by eye):** AntD's primary blue with white text is 4.1:1, and its hover blue (also the hover text colour of default buttons) is 3.0:1, both below WCAG AA. The axe tests failed for "Preview" (primary) and for "Exit preview" (hovered, because it now sits under the pointer that clicked "Preview"). Fix: the header only (`ConfigProvider` around `HeaderBar`) uses darker steps of the same AntD blue palette for Button: #0958d9 (6.2:1), hover #003eb3 (9.0:1), active #002c8c (12.1:1). Same approach as the existing `EditorShell` contrast tokens.
+- **Tests:**
+  - **Unit (+5):**
+    - group order
+    - icon-only buttons with accessible names and tooltips
+    - Preview primary
+    - selector icons, names and tooltips
+    - preview-bar groups
+    - Red phase confirmed: 5 failed before the implementation.
+  - **E2E `editor-layout.spec.ts` (now 10 tests × 3):**
+    - one row at 1920, 1440 and 1280 in both modes (all controls and the title share one vertical centre)
+    - selector centred in the header (≤ 1 px)
+    - start and end groups clear of the selector
+    - controlled 2-row wrap at 1024 in edit mode
+    - no page-level horizontal overflow
+    - arrow-key navigation of the selector
+    - hover tooltips
+  - The geometry checks move the pointer away first, because a hover tooltip legitimately overlays its neighbours.
+
+| Command / check (after refinement) | Result | Key numbers |
+|---|---|---|
+| `npm run verify` | ✅ exit 0 | format, lint (0 warnings), typecheck, coverage, build, E2E |
+| Unit + component | ✅ 952/952 in 52 files | +5 |
+| Coverage (thresholds unchanged) | ✅ | overall 97.36% statements / 91.79% branches / 98.39% lines |
+| E2E, Chromium + Firefox + WebKit | ✅ 195/195 | 189 + 6 (2 new layout tests × 3); no existing selector or assertion changed |
+| Earlier verify attempts | ❌ then ✅ | (a) 9 axe failures: the contrast defect above, fixed. (b) 1 Firefox failure in `undo-redo.spec.ts` (typing burst split into two history entries) while I had started a second production server for screenshots; the same spec passed 40/40 with `--repeat-each=10` in Firefox, and the full gate passed with nothing else running. |
+| Header (production build, Chromium) | ✅ | edit: 64 px, one row at 1920/1440/1280; 89 px, 2 rows at 1024. Preview: 64 px, one row at all four |
+
+**Manual review round 3 (human, 2026-12-07): auto-fit canvas.** The compact toolbar was accepted. The fixed-width Desktop frame caused horizontal scrolling whenever the work area was narrower than 1280 px. After a planning step (approaches compared: CSS transform + sizer, CSS `zoom`, scaled iframe, a Fit/100% toggle), the transform approach was approved with decisions P7-D9: no minimum scale, a footer indicator, chrome scales with the page, both modes.
+
+**Implementation (test-first):**
+- **`canvas/fit.ts` (new):** `fitScale` (≤ 1, rounded down to a thousandth, 1 when unmeasured), `scalePercent` and `contentBox`.
+- **`Canvas.tsx`:**
+  - a sizer wrapper; the frame keeps its logical width and gets `transform: scale(s)` from the top-left (none at 100%)
+  - minimum height = visible height ÷ s
+  - applied directly in a layout effect on breakpoint or mode changes and by `ResizeObserver` (work area and frame)
+  - `data-scale` attribute
+- **`EditorLayout.tsx`:**
+  - `scrollbar-gutter: stable`
+  - scroll saved in page units and restored × the current scale, computed with the same `fitScale` and a live measurement
+  - footer "Canvas N%" indicator outside the live region, with a 64 px end margin clear of the dev indicator
+- No changes to drag and drop, core, the store, schema, renderers or dependencies.
+- **Defect found by the new E2E tests (from round 2):** at 1024 px the selector's hover tooltip opens over the second header row. AntD keeps a hovered tooltip open, so it could cover and block "Preview" (intermittent: 2/15 runs, "tooltip intercepts pointer events"). **Fix:** header tooltips ignore the pointer (`ConfigProvider tooltip.styles.root.pointerEvents: none` in `HeaderBar`). Regression test: with each selector tooltip open, `elementFromPoint` at every second-row button's centre must hit the button. Without the fix it failed in all three browsers; with it, it passes, and the 1024 fit test passed 15/15 under `--repeat-each=5`.
+- **Approved assertion changes** (they encoded the superseded fixed-width decision), all in `responsive-preview.spec.ts`:
+  - 1280 × 720 "the work area scrolls horizontally" → "Desktop is scaled to fit: no horizontal scrolling"
+  - the 1280 × 720 tall-page scroll restore no longer sets `scrollLeft` (it is asserted to be 0)
+  - 1024 × 768 "a pointer drop in the scrolled frame" → "…in the scaled frame (scale < 0.5)"
+
+  No other assertion changed. "Never scaled with transforms" (1920) still passes unchanged, because the scale is 1 there.
+
+**Measured scales** (production build, Chromium; edit / preview):
+| Window | Desktop | Tablet | Mobile |
+|---|---|---|---|
+| 1920 × 1080 | 100% / 100% | 100% / 100% | 100% / 100% |
+| 1440 × 900 | 66% / 100% | 100% / 100% | 100% / 100% |
+| 1280 × 720 | 54% / 96% | 90% / 100% | 100% / 100% |
+| 1024 × 768 | 34% / 76% | 56% / 100% | 100% / 100% |
+
+| Command / check (after auto-fit) | Result | Key numbers |
+|---|---|---|
+| `npm run verify` (no concurrent processes) | ✅ exit 0 | format, lint (0 warnings), typecheck, coverage, build, E2E |
+| Unit + component | ✅ 963/963 in 53 files | +11: `fit.test.ts` 6, auto-fit integration 5. Red phase confirmed (missing module / 5 failing) |
+| Coverage (thresholds unchanged) | ✅ | overall 97.27% statements / 91.48% branches / 98.37% lines; `fit.ts` 100% lines, `Canvas.tsx` 100% lines |
+| E2E, Chromium + Firefox + WebKit | ✅ 249/249 | 195 + 54: `canvas-fit.spec.ts` 17 × 3 (4 viewports × 3 breakpoints × 2 modes; layout identical across scales and resizes; no history/autosave; indicator; pointer midpoint, empty Section, root gap, library drop, keyboard move, selection, node toolbar, undo/redo, reload at 54% and 34%; genuine overflow; vertical scroll; scroll restore across a resize) + tooltip regression 1 × 3 |
+| Dev indicator vs scale indicator (dev server, Chromium) | ✅ | badge x 968–1004 / 1864–1900; indicator ends at x 960 / 1856 (8 px gap) at 1024 / 1920 |
+
+**Deviations from the approved plan (for review)**
+- **Selector control:** AntD `Radio.Group` (`optionType="button"`), the approved P7-D7 fallback, instead of `Segmented`. `Segmented` puts `tabIndex=0` on its group wrapper in addition to the radio inputs (two tab stops) and hard-codes `aria-label="segmented control"` before props; `Radio.Group` renders a plain `role="radiogroup"` that accepts `aria-label`.
+- **Pseudo-elements in the base stylesheet:** CSS does not allow `::before`/`::after` inside `:where()` (such a selector would be dropped). That rule is written `:where(scope, scope *)::before, …::after`: the whole selector is inside `:where()` except the pseudo-element suffix (specificity 0,0,1, still below any class). Pinned by tests; SPEC §10.3 states it.
+- **Toolbar `onPreview` prop:** the layout saves the scroll position *before* switching mode (after the switch the browser may already have clamped it); `Toolbar` falls back to `setMode('preview')` when rendered alone (component tests).
+- `preview.test.tsx` uses the same documented 15 s per-file timeout as `EditorDndProvider.test.tsx` (full-layout renders under parallel coverage load).
+
+**Limitations**
+- Oversized user-configured content (e.g. Section padding or gap wider than the frame, large Button padding or long unbreakable Button labels, very large font sizes) overflows the frame visibly; nothing is clamped (SPEC §10.4). An E2E test documents it.
+- `@media` queries would follow the browser viewport, not the frame; none are used (SPEC §10.4).
+- In preview an image without `src` still shows the editor placeholder (P8 decides the export output), and Buttons don't navigate.
+- Scroll restoration happens once on exit; later content-size changes (e.g. images still loading) can shift it slightly.
+- **Auto-fit (P7-D9):** in-canvas chrome (outlines, drop indicators, focus rings, handles, node toolbars, Section labels) and text scale with the page: at 1024 × 768 with both panels open, Desktop is drawn at 34%. All node actions are also in the Properties panel and on the keyboard. Text may look slightly softer at fractional scales. A full-size overlay for chrome would be a later change.
+- Genuine content overflow beyond the frame only produces a scrollbar when it exceeds the free space around the scaled frame (by design: it is drawn, not hidden).
+- Edit-mode toolbar: one row down to ~1110 px wide, with the selector centred down to ~1250 px. Between those widths it shifts left of centre, because the right group no longer fits in half the header. At 1024 the end group wraps to a second row (header 89 px) and the selector sits at the end of row 1. Not tested below 1024 px; narrower windows would wrap further (the header still grows).
+- Tooltips on disabled icon-only buttons may not appear (AntD/browser behaviour for disabled elements); their accessible names are unaffected.
+- Outside the header, AntD's default-button hover text (#4096ff, 3.0:1) is unchanged. It is a pre-existing AntD default that the axe tests only see when a button happens to be hovered; changing it app-wide is outside this toolbar-only refinement.
+- The Next.js dev indicator still overlays the bottom-right corner in `npm run dev` (over the Properties panel's bottom edge / empty footer area); it isn't present in production builds.
+
+**Status: completed, reviewed and approved (human, 2026-12-07); committed as a single commit** ("Complete Phase 7 responsive preview, compact toolbar, and auto-fit canvas"; not pushed). The hash is in the git history; a commit cannot contain its own hash.
+- **Review path:** plan (2 revisions + 1 clarification) → implementation report → manual review round 1 (header clipping, footer overlap: fixed) → round 2 (compact toolbar) → round 3 (auto-fit canvas, P7-D9) → manual browser review passed → explicit approval of Phase 7, including the compact toolbar, responsive preview mode and auto-fit canvas scaling → commit.
+- **Final checks before the commit:** the last `npm run verify` (exit 0, run alone: 963/963 unit and component, 249/249 E2E, coverage 98.37% lines) is the final full run. After it, only documentation and one `playwright.config.ts` comment changed; `format:check`, `lint` and `typecheck` were re-run on that state. `git diff --cached --check` is clean. No dependency, lockfile or threshold change; no secrets, temporary scripts or generated artifacts staged.
 
 **Review checkpoint:** required.
 
@@ -967,7 +1107,7 @@ Fill this in at the end of each phase. Leave a cell empty rather than estimating
 | P4 | | | 1 plan + 3 follow-up questions (P4-D1 to D4, M1–M5 at planning; D5 and D6 from a clarification/SPEC conflict; D7 as a consequence of D6), all approved before coding | 0 during implementation; 4 approvals at the recovery review | Red phase confirmed in all 6 cycles. Found during implementation: 1 library gap (Zod `__proto__` record key), 2 test-fixture or measurement errors, 1 P3 test timeout under load. Mutation: first 11/12 cleanly detected and 1 crash (M10); after the approved M10 regression test, 12/12 cleanly detected, 0 crashes, 0 survived. | Recovery after the interruption: 1 leftover mutant restored; mutation run redone in isolation (once more after a classifier parsing bug) | AI wrote tests, implementation and the mutation tooling; human approved decisions, clarifications and the recovery plan | Time not measured |
 | P5 | | | 2 plan rounds (P5-D1 to D4, then R1–R7) + 1 question (P5-D5), all before coding | 0 during implementation | Unit/component: test-authoring errors caught by runs, lint or typecheck (harness structure, timers under AntD, jsdom gaps, a wrong expected string, one bogus test rewritten). E2E/axe: 1 real a11y defect (contrast, 3 colour sources); 3 test-authoring issues (axe timing, Select locator, Firefox race) | Contrast fix + test fixes; 1 full `verify` re-run | AI wrote tests, implementation and E2E; human approved plan, decisions and refinements | Final self-review found 2 more (R3 stale draft after undo → redo; SPEC §8.5 panel move buttons), both fixed test-first. Manual review found 1 more: antd deprecation warnings (4 APIs), invisible to the pipeline; fixed, plus a test guard. Time not measured |
 | P6 | | | 2 plan revisions (P6-D1 to D6, then 7 refinements → D7, D8), approved before coding | 0 during implementation (awaiting review) | Red phase confirmed in the 3 test-first cycles. Found by runs: 1 type error (dnd-kit listener typing), 1 jsdom gap (`scrollIntoView`), 1 unit timeout under parallel coverage load, 3 persistence E2E × 3 browsers broken by dnd-kit's extra `role="status"` region (ambiguous test query, not a product defect). A SPEC re-check found the activation distance (5 → 6 px) and 3 stale SPEC §8 statements | Test helper scoped to the footer; 2 extra `verify` runs | AI wrote tests, implementation and E2E; human approved the plan, decisions and refinements | All 12 new E2E passed on Chromium on the first run. Time not measured |
-| P7 | | | | | | | | |
+| P7 | | | 2 plan revisions (P7-D1 to D8; revision 2 after 5 review points) + 1 clarification (breakpoint kept on exit), all before coding | 2 manual review rounds: round 1, 4 layout defects reported (3 had one root cause: fixed AntD header height; 1 was the Next.js dev indicator); round 2, compact toolbar requested; round 3, auto-fit requested (reverses P7-D2's no-transform rule) | Red phase confirmed in all three test-first cycles. Missed by AI: the automated suite asserted controls via roles, never their on-screen geometry, so a clipped toolbar passed 165 E2E tests. Found during implementation: CSS forbids pseudo-elements inside `:where()` (design correction); `Segmented` a11y (fallback used); 3 E2E test-authoring issues (hidden AntD radio inputs, keyboard-drag listener timing, library source outside the work area) and 1 wrong overflow example (300 px padding still wrapped) | Review fixes: round 1 two style/config lines + 24 E2E geometry tests; round 2 compact toolbar (`HeaderBar`, icon-only actions, device icons, header-scoped AA contrast tokens) + 5 unit / 6 E2E tests; 6 full `verify` runs (2 failed: one real contrast defect, one load-induced flake from my concurrent server); round 3 auto-fit: 1 helper, 2 components changed, 11 unit / 54 E2E tests, 3 approved assertion changes | AI wrote tests, implementation and E2E; human approved the plan, decisions, clarification, three review rounds and the final result | Time not measured |
 | P8 | | | | | | | | |
 | P9 | | | | | | | | |
 | P10 | | | | | | | | |

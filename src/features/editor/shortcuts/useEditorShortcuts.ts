@@ -12,6 +12,7 @@ import { isEditableTarget, isInsidePopup, isPopupOpen } from './isEditableTarget
  * - Esc deselects even from inputs, unless a modal or popup is open (P5-D5).
  * - Editing shortcuts are ignored in editable elements, so native editing wins.
  * - preventDefault only when a shortcut actually acts.
+ * - In preview mode only Esc acts: it exits preview (P7-D5).
  * - Ignored during a drag and for keys another handler already consumed, e.g. the drag
  *   sensor's Esc/Space/Enter (SPEC §7, P6-D4).
  */
@@ -30,6 +31,15 @@ export function useEditorShortcuts(): void {
       if (event.defaultPrevented || draggingRef.current) return;
       if (event.isComposing || event.keyCode === 229) return;
       if (dialogs.isDialogOpen() || isInsidePopup(event.target)) return;
+
+      // Preview is read-only (P7-D5): Esc exits (keeping the selection), nothing else acts.
+      if (store.getState().ui.mode === 'preview') {
+        if (event.key === 'Escape' && !isPopupOpen()) {
+          store.getState().setMode('edit');
+          event.preventDefault();
+        }
+        return;
+      }
 
       if (event.key === 'Escape') {
         if (isPopupOpen()) return;

@@ -6,7 +6,7 @@ import { COMPONENT_TYPES, type ComponentType } from '@/core/components/types';
 import { registry } from '@/core/registry';
 import { libraryDraggableId } from '../dnd/dndIds';
 import { useDragState } from '../dnd/DragStateContext';
-import { useController } from './EditorProvider';
+import { useController, useEditor } from './EditorProvider';
 import { icons } from './library/icons';
 import { useNodeActions } from './useNodeActions';
 
@@ -20,7 +20,13 @@ function LibraryItem({ type, ready }: { type: ComponentType; ready: boolean }) {
   const { isDragging, libraryClickGuard } = useDragState();
   const id = libraryDraggableId(type);
   const label = registry[type].label;
-  const { listeners, setNodeRef } = useDraggable({ id, data: { label }, disabled: !ready });
+  // Never draggable in preview (P7-D5), in addition to the hidden, inert panel.
+  const editing = useEditor((s) => s.ui.mode === 'edit');
+  const { listeners, setNodeRef } = useDraggable({
+    id,
+    data: { label },
+    disabled: !ready || !editing,
+  });
   return (
     <Button
       ref={setNodeRef}
