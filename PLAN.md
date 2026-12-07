@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Current phase | **P6 — Drag and drop (implemented and verified 2026-12-07; awaiting human review)** |
+| Current phase | **P6 complete (approved and committed 2026-12-07). P7 — Responsive preview not started; it needs plan approval.** |
 | Last updated | 2026-12-07 |
 | Requirements / design | [PRD](./docs/PRD.md) · [SPEC](./docs/SPEC.md) · rules in [AGENTS.md](./AGENTS.md) |
 
@@ -24,7 +24,7 @@
 | P3 | Store and undo/redo history | P2 | ✅ Done (approved; commit `cbd1ac6`) |
 | P4 | Persistence, validation pipeline, JSON import/export | P2, P3 | ✅ Done (approved 2026-12-07) |
 | P5 | Editor UI, properties, page settings, shortcuts | P3, P4 | ✅ Done (approved 2026-12-07; commit `a7255af`) |
-| P6 | Drag and drop | P5 | 🟨 Awaiting review |
+| P6 | Drag and drop | P5 | ✅ Done (approved 2026-12-07; commit `58052cb`) |
 | P7 | Responsive preview and preview mode | P5 | ⬜ Not started |
 | P8 | Secure HTML export | P2 (core), P5 (UI trigger) | ⬜ Not started |
 | P9 | Inspector | P2, P5, P8 (`safeUrl`) | ⬜ Not started |
@@ -808,6 +808,10 @@ Defaults accepted with the plan: Section interiors are invalid targets for Secti
 - `EditorDndProvider.test.tsx` sets `testTimeout: 15_000` for that file: its first full-layout render timed out once at the 5 s default under parallel coverage load (1.3 s in isolation). Assertions unchanged.
 - `FocusRequest` takes an optional target (`'select'` default, `'handle'`); existing callers unchanged. The node-label helper moved from `NodeFrame` to `canvas/nodeLabel.ts` for reuse.
 - Layout: drag handles beside each select target, and 12 px root gaps replace the 12 px Section bottom margin (static; no shift during a drag).
+
+**Status: completed, reviewed and approved (human, 2026-12-07); committed as `58052cb`** ("Complete Phase 6 drag-and-drop implementation"; 35 files; not pushed).
+- **Review path:** implementation report → manual browser review (13/13 checks passed) → approval of the implementation and all five reported decisions, including the test-harness adjustments → commit.
+- **Final checks before the commit:** the `npm run verify` evidence above (exit 0) is the final run, with no code changes since; `git diff --cached --check` exit 0; no dependency, lockfile or threshold change staged. The evidence above is unchanged.
 
 **Review checkpoint:** required.
 

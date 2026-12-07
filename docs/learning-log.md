@@ -514,6 +514,8 @@ Checking those against SPEC found one more conflict: SPEC §7 says Esc deselects
 
 **Results** (2026-12-07; details in PLAN P6): `npm run verify` exit 0; 910/910 unit and component tests (+126); E2E 105/105 (35 × 3 browsers); `features/dnd` 98.61% lines; dependencies, lockfile and thresholds unchanged.
 
+**Human review and approval (2026-12-07):** a manual browser review passed all 13 checks. The human approved the implementation and all five reported decisions: the `core/model/drop.ts` location, the SPEC §8.2/§8.4 wording (including Tab cancelling a keyboard drag), the footer-scoped status-bar E2E query, the jsdom `scrollIntoView` stub with the per-file test timeout, and the handle/root-gap layout. Implementation commit: `58052cb` ("Complete Phase 6 drag-and-drop implementation"; not pushed). No manual-review findings needed correction, unlike P5.
+
 ## 5. Practical learning outcomes (template per phase)
 ```
 ### Pn — <title> (<date>)
