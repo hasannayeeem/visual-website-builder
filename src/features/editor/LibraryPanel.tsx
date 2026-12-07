@@ -1,15 +1,50 @@
 'use client';
 
+import { useDraggable } from '@dnd-kit/core';
 import { Button, Flex, Typography } from 'antd';
-import { COMPONENT_TYPES } from '@/core/components/types';
+import { COMPONENT_TYPES, type ComponentType } from '@/core/components/types';
 import { registry } from '@/core/registry';
+import { libraryDraggableId } from '../dnd/dndIds';
+import { useDragState } from '../dnd/DragStateContext';
 import { useController } from './EditorProvider';
 import { icons } from './library/icons';
 import { useNodeActions } from './useNodeActions';
 
-/** Component library (FR-1, FR-2): click to add at the SPEC §8.5 position. */
-export function LibraryPanel() {
+/**
+ * One library item: click (or Enter/Space) adds at the SPEC §8.5 position; a pointer drag
+ * adds at the drop position (FR-2). Dragging is pointer-only (P6-D5): keyboard users add
+ * with click-to-add and then move with the node's drag handle.
+ */
+function LibraryItem({ type, ready }: { type: ComponentType; ready: boolean }) {
   const actions = useNodeActions();
+  const { isDragging, libraryClickGuard } = useDragState();
+  const id = libraryDraggableId(type);
+  const label = registry[type].label;
+  const { listeners, setNodeRef } = useDraggable({ id, data: { label }, disabled: !ready });
+  return (
+    <Button
+      ref={setNodeRef}
+      block
+      icon={icons[type]}
+      aria-label={`Add ${label}`}
+      data-testid={`library-item-${type}`}
+      disabled={!ready || isDragging}
+      // Only the pointer listener: library items are pointer-draggable only (P6-D5).
+      onPointerDown={(event) => listeners?.onPointerDown?.(event)}
+      onClick={() => {
+        // The click that can follow a drag of this item never adds a second node.
+        if (libraryClickGuard.consume(id)) return;
+        actions.add(type);
+      }}
+      style={{ justifyContent: 'flex-start', touchAction: 'none' }}
+    >
+      {label}
+    </Button>
+  );
+}
+
+/** Component library (FR-1, FR-2). */
+export function LibraryPanel() {
   const ready = useController() !== null;
   return (
     <div style={{ padding: 16 }}>
@@ -18,18 +53,7 @@ export function LibraryPanel() {
       </Typography.Title>
       <Flex vertical gap={8}>
         {COMPONENT_TYPES.map((type) => (
-          <Button
-            key={type}
-            block
-            icon={icons[type]}
-            aria-label={`Add ${registry[type].label}`}
-            data-testid={`library-item-${type}`}
-            disabled={!ready}
-            onClick={() => actions.add(type)}
-            style={{ justifyContent: 'flex-start' }}
-          >
-            {registry[type].label}
-          </Button>
+          <LibraryItem key={type} type={type} ready={ready} />
         ))}
       </Flex>
     </div>

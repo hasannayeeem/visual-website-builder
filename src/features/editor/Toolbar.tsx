@@ -10,6 +10,7 @@ import {
 import { Button, Divider, Space } from 'antd';
 import type { ReactNode } from 'react';
 import { canRedo, canUndo } from '@/core/history/history';
+import { useIsDragging } from '../dnd/DragStateContext';
 import { useEditor, useEditorStore, useFocusRequest } from './EditorProvider';
 import { useEditAction } from './useEditAction';
 import { useGuardedConfirm } from './useGuardedConfirm';
@@ -25,6 +26,7 @@ export function Toolbar({ extra }: { extra?: ReactNode }) {
   const undoable = useEditor((s) => canUndo(s.history));
   const redoable = useEditor((s) => canRedo(s.history));
   const selectedId = useEditor((s) => s.selection.selectedId);
+  const dragging = useIsDragging(); // P6-D4: no document changes during a drag
 
   const reset = () =>
     void guardedConfirm(
@@ -48,7 +50,7 @@ export function Toolbar({ extra }: { extra?: ReactNode }) {
       <Space wrap size={4}>
         <Button
           icon={<UndoOutlined aria-hidden />}
-          disabled={!undoable}
+          disabled={dragging || !undoable}
           onClick={actions.undo}
           data-testid="toolbar-undo"
         >
@@ -56,7 +58,7 @@ export function Toolbar({ extra }: { extra?: ReactNode }) {
         </Button>
         <Button
           icon={<RedoOutlined aria-hidden />}
-          disabled={!redoable}
+          disabled={dragging || !redoable}
           onClick={actions.redo}
           data-testid="toolbar-redo"
         >
@@ -65,7 +67,7 @@ export function Toolbar({ extra }: { extra?: ReactNode }) {
         <Divider orientation="vertical" />
         <Button
           icon={<CopyOutlined aria-hidden />}
-          disabled={!selectedId}
+          disabled={dragging || !selectedId}
           onClick={() => selectedId && actions.duplicate(selectedId)}
         >
           Duplicate
@@ -73,14 +75,14 @@ export function Toolbar({ extra }: { extra?: ReactNode }) {
         <Button
           icon={<DeleteOutlined aria-hidden />}
           danger
-          disabled={!selectedId}
+          disabled={dragging || !selectedId}
           onClick={() => selectedId && actions.remove(selectedId)}
         >
           Delete
         </Button>
         <Divider orientation="vertical" />
         {extra}
-        <Button icon={<FileAddOutlined aria-hidden />} onClick={reset}>
+        <Button icon={<FileAddOutlined aria-hidden />} disabled={dragging} onClick={reset}>
           New page
         </Button>
       </Space>

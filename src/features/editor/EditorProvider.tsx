@@ -45,8 +45,11 @@ type Environment = {
   clock: Clock;
 };
 
+/** Where a focus request lands: the node's select target, or its drag handle (P6-D6). */
+export type FocusTarget = 'select' | 'handle';
+
 /** One-shot request to move focus to the selected node after a structural action (R2). */
-export type FocusRequest = { request(): void; consume(): boolean };
+export type FocusRequest = { request(target?: FocusTarget): void; consume(): FocusTarget | null };
 
 type EditorContextValue = {
   environment: Environment;
@@ -160,15 +163,15 @@ function EditorProviderInner({
     [modal],
   );
 
-  const pendingFocus = useRef(false);
+  const pendingFocus = useRef<FocusTarget | null>(null);
   const focus = useMemo<FocusRequest>(
     () => ({
-      request: () => {
-        pendingFocus.current = true;
+      request: (target = 'select') => {
+        pendingFocus.current = target;
       },
       consume: () => {
         const requested = pendingFocus.current;
-        pendingFocus.current = false;
+        pendingFocus.current = null;
         return requested;
       },
     }),

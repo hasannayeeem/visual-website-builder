@@ -494,6 +494,26 @@ Checking those against SPEC found one more conflict: SPEC §7 says Esc deselects
 
 ---
 
+### P6 — Drag and drop (2026-12-07)
+
+**Approved before implementation.** Revision 1 (P6-D1 to D6) was approved directionally with seven refinements: invalid pointer targets must stay invalid, drop position consistency, keyboard navigation, the drag lifecycle for every control, library click versus drag, core validation, and regression tests. Revision 2 added P6-D7 (keyboard drags step through `dropSlots`, not geometry) and P6-D8 (innermost hit-testing, no nearest-target fallback).
+
+**Lesson (planning):** "Validity only from core" was made literal: `resolveDrop` dry-runs `moveNode`/`addNode` instead of re-checking hierarchy rules, and a seeded property test proves the keyboard slot list reaches *exactly* the placements the real operations accept. Rule duplication between UI and core became impossible, not just tested.
+
+**Implementation (test-first cycles):**
+1. **Core:** `core/model/drop.ts` (`resolveDrop`, `dropSlots`). Its own module because `operations.ts` imports `placement.ts`; the dry run in `placement.ts` would create an import cycle.
+2. **Pure feature helpers:** zone IDs, hit-testing and hit → slot, keyboard stepping, announcements, indicator position.
+3. **Drag controller:** framework-free, tested against the real store (one entry per drop; cancel, no-op and invalid change nothing; snapshot guard; recompute on drop; cleanup on every path, including exceptions).
+4. **UI wiring:** `EditorDndProvider` uses dnd-kit only for sensors, activation, the overlay and a11y attributes; drop zones are DOM attributes measured on each move.
+5. **Lifecycle guards** on every document-changing control, the shortcuts and the import input; E2E on all three browsers.
+
+**What AI assistance got right and wrong**
+- Reading dnd-kit's source before designing (sensor key codes, the post-drag click swallowing, the Esc path) gave a design whose 12 new E2E tests passed on the first Chromium run.
+- It missed that dnd-kit always renders its own `role="status"` live region, which broke an unscoped `getByRole('status')` E2E helper in all three browsers. The fix scoped the helper; the region stays.
+- It used a 5 px activation distance where SPEC says 6 px. This was caught only by an explicit "check SPEC §8 against the build" pass, which also found three stale SPEC sentences. **Lesson:** a deliberate SPEC re-read after implementation is cheap and catches what tests cannot, because the tests encode the same assumption as the code.
+
+**Results** (2026-12-07; details in PLAN P6): `npm run verify` exit 0; 910/910 unit and component tests (+126); E2E 105/105 (35 × 3 browsers); `features/dnd` 98.61% lines; dependencies, lockfile and thresholds unchanged.
+
 ## 5. Practical learning outcomes (template per phase)
 ```
 ### Pn — <title> (<date>)

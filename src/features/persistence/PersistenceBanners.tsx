@@ -4,6 +4,7 @@ import { Alert, Button, Space } from 'antd';
 import { useState } from 'react';
 import type { PersistenceNotice } from '@/core/persistence/startup';
 import { BACKUP_KEY_PREFIX } from '@/core/persistence/storage';
+import { useIsDragging } from '../dnd/DragStateContext';
 import { useEditor } from '../editor/EditorProvider';
 import { usePersistenceActions } from './usePersistenceActions';
 
@@ -13,6 +14,7 @@ type Actions = ReturnType<typeof usePersistenceActions>;
 function BackupList({ actions }: { actions: Actions }) {
   const [keys, setKeys] = useState(() => actions.listBackups());
   const refresh = () => setKeys(actions.listBackups());
+  const dragging = useIsDragging(); // P6-D4: no data changes during a drag
   // A plain list: AntD's `List` is deprecated in v6 and its suggested replacement `Listy` is a
   // virtualised list, unnecessary for a handful of backups.
   if (keys.length === 0) return <p style={{ margin: '8px 0 0' }}>No backups</p>;
@@ -31,6 +33,7 @@ function BackupList({ actions }: { actions: Actions }) {
                 size="small"
                 danger
                 aria-label={`Delete backup ${name}`}
+                disabled={dragging}
                 onClick={() => actions.removeBackup(key, refresh)}
               >
                 Delete
@@ -86,6 +89,7 @@ function RecoveredBanner({
 }
 
 function NoticeBanner({ notice, actions }: { notice: PersistenceNotice; actions: Actions }) {
+  const dragging = useIsDragging();
   switch (notice.kind) {
     case 'recovered':
       return <RecoveredBanner notice={notice} actions={actions} />;
@@ -101,7 +105,7 @@ function NoticeBanner({ notice, actions }: { notice: PersistenceNotice; actions:
               <Button size="small" onClick={() => actions.downloadStored()}>
                 Download stored data
               </Button>
-              <Button size="small" danger onClick={actions.discardStoredData}>
+              <Button size="small" danger disabled={dragging} onClick={actions.discardStoredData}>
                 Discard stored data and start fresh
               </Button>
             </Space>
@@ -120,7 +124,7 @@ function NoticeBanner({ notice, actions }: { notice: PersistenceNotice; actions:
               <Button size="small" onClick={() => actions.downloadStored()}>
                 Download stored data
               </Button>
-              <Button size="small" danger onClick={actions.resetStorage}>
+              <Button size="small" danger disabled={dragging} onClick={actions.resetStorage}>
                 Reset storage
               </Button>
             </Space>
@@ -144,6 +148,7 @@ export function PersistenceBanners() {
   const notice = useEditor((s) => s.persistence.notice);
   const externalChange = useEditor((s) => s.persistence.externalChange);
   const actions = usePersistenceActions();
+  const dragging = useIsDragging();
   if (!notice && !externalChange) return null;
   return (
     <Space orientation="vertical" style={{ width: '100%', padding: '8px 16px' }}>
@@ -156,10 +161,10 @@ export function PersistenceBanners() {
           description="Autosave is paused. Load the other tab's version, or keep yours (it will overwrite the other tab's changes)."
           action={
             <Space orientation="vertical">
-              <Button size="small" onClick={actions.loadNewer}>
+              <Button size="small" disabled={dragging} onClick={actions.loadNewer}>
                 Load newer version
               </Button>
-              <Button size="small" onClick={actions.keepMine}>
+              <Button size="small" disabled={dragging} onClick={actions.keepMine}>
                 Keep mine
               </Button>
             </Space>

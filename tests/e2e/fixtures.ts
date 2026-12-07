@@ -93,6 +93,12 @@ export async function childIds(canvas: Locator, sectionId: string): Promise<stri
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-node-id') ?? ''));
 }
 
+/**
+ * The editor's status bar. Scoped to the footer because dnd-kit always renders its own hidden
+ * role="status" live region (P6), so an unscoped getByRole('status') is ambiguous.
+ */
+export const statusBar = (page: Page): Locator => page.getByRole('contentinfo').getByRole('status');
+
 export async function waitForSaved(page: Page): Promise<void> {
-  await expect(page.getByRole('status')).toHaveText('All changes saved');
+  await expect(statusBar(page)).toHaveText('All changes saved');
 }

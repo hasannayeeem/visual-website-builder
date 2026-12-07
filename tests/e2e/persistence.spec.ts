@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
   SEEDED_DOCUMENT,
   STORAGE_KEY,
+  statusBar,
   childIds,
   openEditor,
   seedStorage,
@@ -45,7 +46,7 @@ test.describe('US-8 autosave and restore', () => {
     await expect(
       page.getByText('This page was saved by a newer version of the editor'),
     ).toBeVisible();
-    await expect(page.getByRole('status')).toHaveText('Autosave off');
+    await expect(statusBar(page)).toHaveText('Autosave off');
     await page.getByRole('button', { name: 'Add Heading' }).click();
     await expect(canvas.getByRole('heading', { name: 'Heading' })).toBeVisible();
     await page.waitForTimeout(1200); // longer than the autosave debounce

@@ -336,36 +336,49 @@ An "editable element" is any `input`, `textarea`, `select` or `[contenteditable]
 
 **Clarification (approved P5-D5, 2026-12-07):** while a modal, dialog or AntD popup is open, every shortcut, Esc included, is ignored: Esc then only closes that modal or popup. Otherwise Esc deselects "always", as stated above, including from an editable element; focus then moves to the canvas.
 
+**Clarification (approved P6-D4, 2026-12-07):** while a drag is active, **every** editor shortcut is ignored (not only undo/redo), and so is any keydown the drag sensor has already handled (`defaultPrevented`, e.g. Esc cancelling a drag). See §8.4 for the other controls.
+
 ---
 
 ## 8. Drag and drop (FR-2, FR-6, FR-7)
 
-### 8.1 Structure
-- A single `DndContext` wraps the library and the canvas.
-- The root has a `SortableContext` over `rootIds` (vertical list). Each Section has a `SortableContext` over its `children`, using a list strategy that follows its direction (vertical for column, horizontal-wrap for row).
-- Draggable IDs: canvas nodes use their `NodeId`. Library items use `library:<type>`.
-- Droppable IDs: nodes (as sortable items), plus `section-body:<sectionId>` for every Section body, so that empty Sections are drop targets.
+### 8.1 Structure (revised by approved P6-D2, P6-D3, P6-D8)
+- A single `DndContext` wraps the library and the canvas. dnd-kit provides the sensors, activation, keyboard events, the `DragOverlay` and the draggable a11y attributes; **targeting is our own** (§8.3), so no `SortableContext` or sortable transforms are used.
+- **Static layout:** nothing moves while dragging. An insertion indicator (drawn without changing layout) marks the resolved position; the `DragOverlay` chip names the dragged item and shows "Not allowed here" when the drop would be invalid.
+- Draggable IDs: canvas nodes use their `NodeId`. Library items use `library:<type>` (node IDs cannot contain `:`).
+- Drop zones: each leaf frame, each Section body (`section-body:<sectionId>`, so empty Sections are targets), each Section header strip, and **root gaps** `root-gap:<i>` for `i = 0…n` above, between and below Sections. On an empty page, `root-gap:0` fills the canvas.
 
 ### 8.2 Sensors
 - `PointerSensor` with `activationConstraint: { distance: 6 }`, so a click still selects without starting a drag.
-- `KeyboardSensor` with `sortableKeyboardCoordinates`.
-- Drag starts only from the node's drag handle (an accessible button labelled "Drag <type>").
+- `KeyboardSensor` with a custom coordinate getter that steps through `dropSlots` (below) instead of geometry. Space/Enter pick up and drop; Esc and Tab cancel (Tab never drops by accident).
+- Drag starts only from the node's drag handle: an always-present button next to the select target (never nested in it), labelled like the select target, e.g. "Drag Heading: Welcome" or "Drag Section 2" (approved P6-D5).
+- Library items are **pointer-draggable only**; Enter/Space keep click-to-add. A click that follows a completed or cancelled library drag is ignored.
+- **Keyboard drags (approved P6-D7)** don't use geometry. Picking up a node computes `dropSlots(doc, source)`: every valid insertion slot in document order, with the two no-op slots around the node merged into one "current position". ↓/→ move to the next slot and ↑/← to the previous one (row Sections follow the same linear order); the ends clamp. Space or Enter drops, Esc cancels. Empty Sections are always reachable (slot 0).
 
-### 8.3 Validation and collision
-- `resolveDrop(doc, active, over) → Placement | null` is pure and lives in `core/model/placement.ts`. It uses `canPlace`. It is built in **P6**, once the real dnd-kit inputs are known; P2 provides only `canPlace`.
-- Collision detection is filtered by the type being dragged: Section drags only consider root Sections; leaf drags only consider leaves and Section bodies.
-- When `resolveDrop` returns `null`, the overlay shows a "not allowed" style, and dropping does nothing.
+### 8.3 Validation and targeting (revised by approved P6-D1, P6-D8)
+- `resolveDrop(doc, source, slot) → DropPlan | null` is pure and lives in `core/model/drop.ts` (a separate module from `placement.ts` because it dry-runs `operations.ts`, which imports `placement.ts`):
+  - `source`: `{ kind: 'node', id }` or `{ kind: 'library', type }`.
+  - `slot`: `{ parentId: NodeId | null, index }` — an insertion slot in the **current** list, before removal — or `null` (no target).
+  - `DropPlan`: `{ kind: 'move', id, placement, noop }` or `{ kind: 'add', type, placement }`, with `placement` in `moveNode` (after-removal) semantics. A slot directly before or after the node itself gives `noop: true`.
+  - Validity comes only from dry-running the real operation (`moveNode`/`addNode`), so `canPlace` and the empty-page rule (D4) are never duplicated. The input document is never mutated.
+- **Pointer targeting is hit-testing:** only the innermost drop zone under the pointer counts (the smallest rect that contains it); there is no nearest-target fallback, so an invalid position is never redirected to a valid one. The hit becomes a slot:
+  - leaf → its parent at its index or index + 1, by the leaf's midpoint (x-axis in row Sections)
+  - Section body → that Section, at the gap nearest the pointer (0 if empty)
+  - Section header strip → the root, at that Section's index or index + 1, by midpoint
+  - `root-gap:i` → the root at `i`
+  - canvas background or outside the canvas → `null`
+- Whether a slot is allowed is decided only by `resolveDrop`. So a Section over a leaf or a Section body ("Section into Section") and a leaf over a root gap or Section header are rejected. When the result is `null`, the overlay shows "Not allowed here" and dropping does nothing.
 
 ### 8.4 Lifecycle
 | Phase | Behavior |
 |---|---|
-| `onDragStart` | `breakCoalescing`; remember the source; show the `DragOverlay` |
-| `onDragOver` | Compute a **visual** placeholder only; the document is not changed |
-| `onDragEnd` | If the placement is valid and changes something: one `applyEdit(moveNode or addNode)`, i.e. one history entry. The moved or added node becomes selected. |
+| `onDragStart` | `breakCoalescing`; remember the source and the current document; show the `DragOverlay` (pointer drags only; keyboard drags show the insertion indicator) |
+| `onDragMove` | On every pointer move (not only when the target ID changes), recompute the slot and update the **visual** indicator only; the document is not changed |
+| `onDragEnd` | Recompute the slot from the final pointer position and the latest geometry (or the keyboard slot), then run `resolveDrop` against the current document. If the document changed since drag start, the drop is rejected. If the plan is valid and changes something: one `applyEdit(moveNode or addNode)`, i.e. one history entry. The moved or added node becomes selected, and focus moves to its drag handle (a moved node) or select target (an added node). |
 | `onDragCancel` (Esc) | Nothing changes; no history entry |
 
-- **Screen-reader announcements:** custom dnd-kit `announcements` use human-readable labels such as "Heading 'Welcome' moved to Section 2, position 1".
-- Undo/redo shortcuts are ignored while a drag is active.
+- **Screen-reader announcements:** dnd-kit's own announcements are silenced (they only know the `over` ID, which our targeting doesn't use). An editor-owned `aria-live="assertive"` region announces pick-up, every prospective position, "cannot be dropped here", the result and cancellation, with 1-based human-readable labels such as "Heading: Welcome moved to Section 2, position 1." dnd-kit's screen-reader instructions are kept on the handles. dnd-kit still renders its own (silent) `role="status"` region, so tests address the status bar through its footer.
+- **While a drag is active (approved P6-D4),** every control that changes the document is disabled: Undo, Redo, Duplicate, Delete, New page, Import JSON, node-toolbar and properties-panel move/duplicate/delete buttons, all property fields, library click-to-add, and the persistence banner actions. All editor shortcuts are ignored (§7). Read-only actions (Export JSON, downloads, selection) stay available. Drag state lives in the feature layer, not the store. A snapshot guard rejects the drop if the document changed anyway. Drop, cancel and unmount always restore normal interaction.
 
 ### 8.5 Non-drag alternatives
 - **Move up/down buttons** (node toolbar and properties panel) use `canPlace`:

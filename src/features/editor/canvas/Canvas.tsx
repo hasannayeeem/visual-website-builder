@@ -1,6 +1,7 @@
 'use client';
 
-import { useLayoutEffect, useRef, type MouseEvent } from 'react';
+import { Fragment, useLayoutEffect, useRef, type MouseEvent } from 'react';
+import { RootGap } from '../../dnd/RootGap';
 import { useEditor, useEditorStore, useFocusRequest } from '../EditorProvider';
 import { NodeFrame } from './NodeFrame';
 
@@ -16,12 +17,13 @@ export function Canvas() {
   // After a structural action, move focus to the selected node, or to the canvas when
   // nothing is selected (R2). Click selection and property edits never request focus.
   useLayoutEffect(() => {
-    if (!focus.consume()) return;
-    const target = selectedId
-      ? region.current?.querySelector<HTMLElement>(
-          `[data-node-id="${selectedId}"] [data-select-target]`,
-        )
-      : null;
+    const requested = focus.consume();
+    if (!requested) return;
+    const selector =
+      requested === 'handle'
+        ? `[data-drag-handle="${selectedId}"]`
+        : `[data-node-id="${selectedId}"] [data-select-target]`;
+    const target = selectedId ? region.current?.querySelector<HTMLElement>(selector) : null;
     (target ?? region.current)?.focus();
   }, [present, selectedId, focus]);
 
@@ -44,9 +46,22 @@ export function Canvas() {
       style={{ background: '#fff', minHeight: '100%', padding: 24, outline: 'none' }}
     >
       {rootIds.length === 0 ? (
-        <p style={{ color: '#595959' }}>This page is empty. Add a section from the library.</p>
+        // On an empty page the whole area is root slot 0 (P6-D2, D4).
+        <RootGap index={0}>
+          <p style={{ color: '#595959', margin: '24px 0', width: '100%' }}>
+            This page is empty. Add a section from the library.
+          </p>
+        </RootGap>
       ) : (
-        rootIds.map((id, index) => <NodeFrame key={id} id={id} sectionIndex={index} />)
+        <>
+          {rootIds.map((id, index) => (
+            <Fragment key={id}>
+              <RootGap index={index} />
+              <NodeFrame id={id} sectionIndex={index} />
+            </Fragment>
+          ))}
+          <RootGap index={rootIds.length} />
+        </>
       )}
     </div>
   );

@@ -8,6 +8,7 @@ import { adjacentPlacement } from '@/core/model/placement';
 import { getNode } from '@/core/model/queries';
 import type { NodeId } from '@/core/model/schema';
 import { registry } from '@/core/registry';
+import { useIsDragging } from '../../dnd/DragStateContext';
 import { useEditor } from '../EditorProvider';
 import { useNodeActions } from '../useNodeActions';
 import { FieldControl } from './FieldControl';
@@ -44,12 +45,13 @@ function MoveButtons({ id, label }: { id: NodeId; label: string }) {
   // Boolean selectors: re-render only when a move becomes possible or impossible.
   const canUp = useEditor((s) => adjacentPlacement(s.history.present, id, 'up') !== null);
   const canDown = useEditor((s) => adjacentPlacement(s.history.present, id, 'down') !== null);
+  const dragging = useIsDragging(); // P6-D4
   return (
     <Space role="group" aria-label={`Move ${label}`} size={4} style={{ marginBottom: 12 }}>
       <Button
         size="small"
         icon={<ArrowUpOutlined aria-hidden />}
-        disabled={!canUp}
+        disabled={dragging || !canUp}
         onClick={() => actions.move(id, 'up')}
         aria-label={`Move ${label} up`}
       >
@@ -58,7 +60,7 @@ function MoveButtons({ id, label }: { id: NodeId; label: string }) {
       <Button
         size="small"
         icon={<ArrowDownOutlined aria-hidden />}
-        disabled={!canDown}
+        disabled={dragging || !canDown}
         onClick={() => actions.move(id, 'down')}
         aria-label={`Move ${label} down`}
       >
@@ -87,9 +89,11 @@ export function PropertiesPanel() {
   const node = useEditor((s) =>
     s.selection.selectedId ? getNode(s.history.present, s.selection.selectedId) : undefined,
   );
+  // P6-D4: every property field is read-only while a drag is active.
+  const dragging = useIsDragging();
 
   return (
-    <Form layout="vertical" component={false}>
+    <Form layout="vertical" component={false} disabled={dragging}>
       <div style={{ padding: 16 }}>
         {node ? (
           <section aria-labelledby="node-properties-title">

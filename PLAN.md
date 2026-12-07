@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Current phase | **P5 complete** (approved and committed as `a7255af`). **P6 — Drag and drop:** not started; its start needs human approval (AGENTS.md §8). |
+| Current phase | **P6 — Drag and drop (implemented and verified 2026-12-07; awaiting human review)** |
 | Last updated | 2026-12-07 |
 | Requirements / design | [PRD](./docs/PRD.md) · [SPEC](./docs/SPEC.md) · rules in [AGENTS.md](./AGENTS.md) |
 
@@ -24,7 +24,7 @@
 | P3 | Store and undo/redo history | P2 | ✅ Done (approved; commit `cbd1ac6`) |
 | P4 | Persistence, validation pipeline, JSON import/export | P2, P3 | ✅ Done (approved 2026-12-07) |
 | P5 | Editor UI, properties, page settings, shortcuts | P3, P4 | ✅ Done (approved 2026-12-07; commit `a7255af`) |
-| P6 | Drag and drop | P5 | ⬜ Not started |
+| P6 | Drag and drop | P5 | 🟨 Awaiting review |
 | P7 | Responsive preview and preview mode | P5 | ⬜ Not started |
 | P8 | Secure HTML export | P2 (core), P5 (UI trigger) | ⬜ Not started |
 | P9 | Inspector | P2, P5, P8 (`safeUrl`) | ⬜ Not started |
@@ -759,14 +759,27 @@ Reviewed every P5 change against PRD, SPEC, PLAN, ADRs and R1–R7, looking for 
 **Goal:** Pointer and keyboard drag that follows the hierarchy rules, with one history entry per drop.
 **Delivers:** FR-2 (drag from the library), FR-6, FR-7. **SPEC:** §8.
 
+**Approved decisions (human, 2026-12-07; plan revision 2).** SPEC §7 and §8 are updated accordingly.
+| ID | Decision | Docs |
+|---|---|---|
+| P6-D1 | `resolveDrop(doc, source, slot) → DropPlan \| null`. Slots are pre-removal insertion slots; only core decides validity, by dry-running `moveNode`/`addNode`. | SPEC §8.3 |
+| P6-D2 | Root gaps `root-gap:<i>` (above, between, below Sections; fills an empty page). Sections valid there; leaves invalid except on an empty page (D4). | SPEC §8.1 |
+| P6-D3 | Static layout: an insertion indicator plus a `DragOverlay` chip with a "Not allowed here" state; no sortable transforms. | SPEC §8.1 |
+| P6-D4 | Drag state in the feature layer; during a drag all document-changing controls are disabled and all shortcuts ignored; snapshot guard on drop; cleanup on drop, cancel and unmount. | SPEC §7, §8.4 |
+| P6-D5 | Always-present drag-handle buttons ("Drag Heading: Welcome"), siblings of the select target; library items pointer-draggable only, with a click guard after a drag. | SPEC §8.2 |
+| P6-D6 | A valid drop: one history entry, node selected, focus to the moved node's handle (or the added node's select target); no-op or invalid: no state change; 1-based announcements. | SPEC §8.4 |
+| P6-D7 | Keyboard drags step through `dropSlots(doc, source)` (document order; no-op slots merged; empty Sections reachable); no geometry. | SPEC §8.2 |
+| P6-D8 | Pointer targeting by innermost hit-testing with no nearest-target fallback; the slot is recomputed on every move and again on drop. | SPEC §8.3, §8.4 |
+
+Defaults accepted with the plan: Section interiors are invalid targets for Section drags; Export JSON and downloads stay enabled during a drag; row Sections use the linear arrow order.
+
 **Tasks**
-- [ ] `DndContext`; root and per-Section `SortableContext`s; `section-body:<id>` droppables for empty Sections.
-- [ ] Sensors (pointer with a 6 px distance, keyboard); drag handle buttons.
-- [ ] Collision detection filtered by the dragged type.
-- [ ] `resolveDrop` in `core/model/placement.ts` (pure, test-first, built on `canPlace`; moved here from P2 by decision D2).
-- [ ] `DragOverlay`, an invalid-drop style, custom screen-reader announcements.
-- [ ] Lifecycle: no document change during drag-over; one `applyEdit` on drop; nothing on cancel; undo/redo suppressed while dragging.
-- [ ] E2E: US-4 (keyboard drag in all browsers; at least one pointer drag), and an invalid-drop rejection.
+- [x] `resolveDrop` and `dropSlots` in `core/model/drop.ts` (pure, test-first, validated by dry-running `moveNode`/`addNode`; moved here from P2 by decision D2; P6-D1, P6-D7).
+- [x] Pure feature helpers: drop-zone IDs, innermost hit-testing and hit → slot mapping (P6-D8), keyboard slot cursor (P6-D7), announcements.
+- [x] `DndContext` with pointer (6 px) and keyboard sensors; drag-handle buttons; pointer-only library draggables with the click guard (P6-D5).
+- [x] Drop zones: leaf frames, Section bodies and headers, root gaps (P6-D2); insertion indicator and `DragOverlay` chip with "Not allowed here" (P6-D3); custom announcements.
+- [x] Lifecycle: indicator recomputed on every move and the drop on release; one `applyEdit` on drop; nothing on cancel; snapshot guard; all document-changing controls and shortcuts disabled while dragging; cleanup (P6-D4, P6-D6).
+- [x] E2E (all three browsers): US-4 (keyboard and pointer), US-1 drag criteria, invalid drops (Section into Section, leaf in a root gap, outside the canvas), library click guard, drop → undo, cancel, axe during a drag.
 
 **Acceptance criteria**
 - All US-4 criteria pass.
@@ -775,7 +788,26 @@ Reviewed every P5 change against PRD, SPEC, PLAN, ADRs and R1–R7, looking for 
 
 **Verification:** `npm run verify`
 
-**Evidence:** _not run_
+**Evidence** (2026-12-07, Node 24, macOS 13):
+| Command / check | Result | Key numbers |
+|---|---|---|
+| `npm run verify` | ✅ exit 0 | format, lint (0 warnings), typecheck, coverage, build, E2E all passed |
+| Unit + component (Vitest, in verify) | ✅ 910/910 in 50 files | 784 baseline kept, +126: core `drop` 46 (incl. 300 seeded cases vs the real operations), dnd helpers 42, controller 21, indicator 7, provider integration 10 |
+| Coverage (thresholds unchanged) | ✅ | overall 97.34% statements / 91.75% branches / 98.38% lines; `core/model` 99.42% / 98.09% / 100%; `features/dnd` 96.42% / 85.45% / 98.61% |
+| E2E (Playwright, Chromium + Firefox + WebKit) | ✅ 105/105 | 35 × 3; new `drag-drop.spec.ts` 12 × 3 (keyboard US-4, pointer midpoint, empty Section, root reorder, 3 invalid drops, library add/click guard, drop → undo, Esc cancel, axe mid-drag) |
+| Red phase | ✅ confirmed | `drop.test.ts`, `dndHelpers.test.ts`, `dragController.test.ts` failed (modules missing) before implementation |
+| `git diff --check` + untracked files | ✅ | no whitespace errors |
+| `git diff --quiet a7255af -- package.json package-lock.json vitest.config.mts` | ✅ exit 0 | no dependency, lockfile or threshold change |
+| Grep: `dangerouslySetInnerHTML`, `.only`/`.skip`, `eslint-disable`, `@ts-ignore` in new code | ✅ none | |
+
+**Deviations and changes to existing tests (for review)**
+- `resolveDrop`/`dropSlots` live in `core/model/drop.ts`, not `placement.ts` (the approved plan's location would create an `operations` ↔ `placement` import cycle). SPEC §8.3 updated.
+- SPEC §8.2 and §8.4 wording aligned with the build: custom keyboard coordinate getter (the stale `sortableKeyboardCoordinates` line removed); **Tab cancels** a keyboard drag; the overlay is pointer-only; announcements come from an editor-owned `aria-live` region (dnd-kit's are silenced).
+- `tests/e2e/fixtures.ts` `waitForSaved` and one assertion in `persistence.spec.ts` now address the status bar via the footer: dnd-kit always renders a second (silent) `role="status"` region, which made the unscoped query ambiguous. Same expected text.
+- `vitest.setup.ts`: jsdom `scrollIntoView` stub (dnd-kit calls it), like the existing `matchMedia`/`ResizeObserver` stubs.
+- `EditorDndProvider.test.tsx` sets `testTimeout: 15_000` for that file: its first full-layout render timed out once at the 5 s default under parallel coverage load (1.3 s in isolation). Assertions unchanged.
+- `FocusRequest` takes an optional target (`'select'` default, `'handle'`); existing callers unchanged. The node-label helper moved from `NodeFrame` to `canvas/nodeLabel.ts` for reuse.
+- Layout: drag handles beside each select target, and 12 px root gaps replace the 12 px Section bottom margin (static; no shift during a drag).
 
 **Review checkpoint:** required.
 
@@ -930,7 +962,7 @@ Fill this in at the end of each phase. Leave a cell empty rather than estimating
 | P3 | | | 1 (plan → 4 decisions P3-D1 to P3-D4, approved before coding) | 0 during implementation | Red phase confirmed for history, selection and store. 2 test-authoring errors and 1 test typing error caught by the test run or typecheck and fixed in the tests; 0 implementation defects found by the oracle or mutation checks | Prettier reformat | AI wrote tests and implementation; human approved the plan and decisions | Time not measured |
 | P4 | | | 1 plan + 3 follow-up questions (P4-D1 to D4, M1–M5 at planning; D5 and D6 from a clarification/SPEC conflict; D7 as a consequence of D6), all approved before coding | 0 during implementation; 4 approvals at the recovery review | Red phase confirmed in all 6 cycles. Found during implementation: 1 library gap (Zod `__proto__` record key), 2 test-fixture or measurement errors, 1 P3 test timeout under load. Mutation: first 11/12 cleanly detected and 1 crash (M10); after the approved M10 regression test, 12/12 cleanly detected, 0 crashes, 0 survived. | Recovery after the interruption: 1 leftover mutant restored; mutation run redone in isolation (once more after a classifier parsing bug) | AI wrote tests, implementation and the mutation tooling; human approved decisions, clarifications and the recovery plan | Time not measured |
 | P5 | | | 2 plan rounds (P5-D1 to D4, then R1–R7) + 1 question (P5-D5), all before coding | 0 during implementation | Unit/component: test-authoring errors caught by runs, lint or typecheck (harness structure, timers under AntD, jsdom gaps, a wrong expected string, one bogus test rewritten). E2E/axe: 1 real a11y defect (contrast, 3 colour sources); 3 test-authoring issues (axe timing, Select locator, Firefox race) | Contrast fix + test fixes; 1 full `verify` re-run | AI wrote tests, implementation and E2E; human approved plan, decisions and refinements | Final self-review found 2 more (R3 stale draft after undo → redo; SPEC §8.5 panel move buttons), both fixed test-first. Manual review found 1 more: antd deprecation warnings (4 APIs), invisible to the pipeline; fixed, plus a test guard. Time not measured |
-| P6 | | | | | | | | |
+| P6 | | | 2 plan revisions (P6-D1 to D6, then 7 refinements → D7, D8), approved before coding | 0 during implementation (awaiting review) | Red phase confirmed in the 3 test-first cycles. Found by runs: 1 type error (dnd-kit listener typing), 1 jsdom gap (`scrollIntoView`), 1 unit timeout under parallel coverage load, 3 persistence E2E × 3 browsers broken by dnd-kit's extra `role="status"` region (ambiguous test query, not a product defect). A SPEC re-check found the activation distance (5 → 6 px) and 3 stale SPEC §8 statements | Test helper scoped to the footer; 2 extra `verify` runs | AI wrote tests, implementation and E2E; human approved the plan, decisions and refinements | All 12 new E2E passed on Chromium on the first run. Time not measured |
 | P7 | | | | | | | | |
 | P8 | | | | | | | | |
 | P9 | | | | | | | | |

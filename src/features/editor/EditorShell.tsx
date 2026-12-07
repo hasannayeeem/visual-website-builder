@@ -2,6 +2,7 @@
 
 import { ConfigProvider, type ThemeConfig } from 'antd';
 import { useSyncExternalStore } from 'react';
+import { EditorDndProvider } from '../dnd/EditorDndProvider';
 import { EditorErrorBoundary } from './EditorErrorBoundary';
 import { EditorLayout } from './EditorLayout';
 import { EditorProvider } from './EditorProvider';
@@ -20,7 +21,8 @@ const theme: ThemeConfig = {
 /**
  * The editor application. It renders only on the client (server snapshot: "Loading…"),
  * so the store, random IDs and storage are created after mount and there is no hydration
- * mismatch (SPEC §2.3). The error boundary wraps the provider (P5-D4).
+ * mismatch (SPEC §2.3). The error boundary wraps the provider (P5-D4). Drag and drop wraps
+ * the layout so its controls and shortcuts can read the drag state (P6-D4).
  */
 export function EditorShell() {
   const isClient = useSyncExternalStore(
@@ -33,7 +35,9 @@ export function EditorShell() {
     <ConfigProvider theme={theme}>
       <EditorErrorBoundary>
         <EditorProvider>
-          <EditorLayout />
+          <EditorDndProvider>
+            <EditorLayout />
+          </EditorDndProvider>
         </EditorProvider>
       </EditorErrorBoundary>
     </ConfigProvider>

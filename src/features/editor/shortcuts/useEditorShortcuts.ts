@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { useIsDragging } from '../../dnd/DragStateContext';
 import { useDialogs, useEditorStore } from '../EditorProvider';
 import { useNodeActions } from '../useNodeActions';
 import { isEditableTarget, isInsidePopup, isPopupOpen } from './isEditableTarget';
@@ -11,14 +12,22 @@ import { isEditableTarget, isInsidePopup, isPopupOpen } from './isEditableTarget
  * - Esc deselects even from inputs, unless a modal or popup is open (P5-D5).
  * - Editing shortcuts are ignored in editable elements, so native editing wins.
  * - preventDefault only when a shortcut actually acts.
+ * - Ignored during a drag and for keys another handler already consumed, e.g. the drag
+ *   sensor's Esc/Space/Enter (SPEC §7, P6-D4).
  */
 export function useEditorShortcuts(): void {
   const store = useEditorStore();
   const dialogs = useDialogs();
   const actions = useNodeActions();
+  const dragging = useIsDragging();
+  const draggingRef = useRef(dragging);
+  useEffect(() => {
+    draggingRef.current = dragging;
+  }, [dragging]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || draggingRef.current) return;
       if (event.isComposing || event.keyCode === 229) return;
       if (dialogs.isDialogOpen() || isInsidePopup(event.target)) return;
 
