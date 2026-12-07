@@ -1,0 +1,220 @@
+# Visual Website Builder
+
+A browser-based visual editor for composing single-page websites, built with Next.js, TypeScript and a framework-independent core, and engineered phase by phase with a documented, human-reviewed AI-assisted workflow.
+
+> **Status: work in progress.** Phases P0–P7 of 11 are complete, reviewed and committed. Secure HTML export (P8), the inspector (P9), hardening (P10) and deployment (P11) are **not implemented yet**. See [Roadmap](#roadmap).
+
+![Editor with a selected heading and its properties](docs/screenshots/editor.png)
+
+## Contents
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Architecture](#architecture)
+- [Tech stack](#tech-stack)
+- [Getting started](#getting-started)
+- [Testing and quality](#testing-and-quality)
+- [How it was built](#how-it-was-built)
+- [Case study: Phase 7 layout and auto-fit canvas](#case-study-phase-7-layout-and-auto-fit-canvas)
+- [Roadmap](#roadmap)
+- [Known limitations](#known-limitations)
+- [Documentation](#documentation)
+- [License](#license)
+
+## Features
+
+| Area | Implemented (P0–P7) |
+|---|---|
+| Components | Heading, Text, Image, Button and Section. Sections sit at the root; leaves sit inside Sections (no nesting), enforced by a single placement rule. |
+| Editing | Add by click or drag, select, edit, delete, duplicate, reorder, and move leaves between Sections. Move up/down buttons as a non-drag alternative. |
+| Properties | Content, typography (predefined font stacks), colour, spacing, alignment and Section layout; page title, description and language. Every value is validated. |
+| Undo/redo | Snapshot history with a 100-step limit; typing in a field is merged into one step; toolbar buttons and keyboard shortcuts that don't interfere with text editing. |
+| Drag and drop | Pointer and keyboard dragging (dnd-kit) with an insertion indicator, rejected-drop feedback and screen-reader announcements. |
+| Persistence | Autosave to `localStorage` with a visible status; restore through a validation pipeline; recovery when stored data is invalid, too new or unavailable (the original is never overwritten without consent); multi-tab conflict handling; JSON import/export; reset. |
+| Responsive preview | Desktop (1280 px), Tablet (768 px) and Mobile (375 px) frame widths; the frame is scaled down to fit the window, never up; a read-only preview mode without editor chrome. |
+
+**Planned, not implemented:** standalone HTML export with context-specific escaping and a URL allowlist (P8); a rule-based accessibility, SEO and design inspector (P9); performance measurement and a keyboard-only end-to-end journey (P10); deployment (P11). The project contains **no AI features**: "AI-assisted" describes how it was built. A future language-model provider is specified as an interface only, to run server-side.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Mobile breakpoint: a row of buttons wraps](docs/screenshots/mobile-row-wrap.png) | ![Preview mode at the Tablet width](docs/screenshots/preview-tablet.png) |
+| **Mobile (375 px):** a row Section wraps its buttons. | **Preview mode (Tablet):** content only, no editor chrome. |
+| ![Pointer drag in progress with an insertion indicator](docs/screenshots/drag-and-drop.png) | ![Desktop frame auto-fitted into a 1280 px window](docs/screenshots/auto-fit-1280.png) |
+| **Drag and drop:** reordering a card, with the insertion indicator and drag label. | **Auto-fit:** the 1280 px Desktop frame drawn at 54% in a 1280 px window. |
+
+The screenshots were taken from a production build with Playwright. The landing page is fictional demo content created in the editor; the illustration is a self-made SVG.
+
+## Architecture
+
+The code is split into layers with one-way dependencies. The rules are enforced by ESLint (`no-restricted-imports`), so a React import in `core/` fails `npm run lint` (verified with deliberate violations in P1).
+
+```mermaid
+flowchart TB
+  app["app/<br/>Next.js route, layout, providers"]
+  features["features/<br/>React + Ant Design UI<br/>editor · canvas · properties · preview · dnd · persistence UI"]
+  state["state/<br/>Zustand vanilla store<br/>applyEdit · history · persistence controller"]
+  platform["platform/<br/>browser adapters<br/>localStorage · file download/read · storage events · clock · ids"]
+  core["core/<br/>pure TypeScript + Zod<br/>model · operations · placement · registry · style · history · persistence pipeline · URL policy"]
+
+  app --> features
+  features --> state
+  features --> platform
+  features --> core
+  state --> core
+  platform --> core
+```
+
+**One edit path.** Every document change follows the same route:
+
+```mermaid
+flowchart LR
+  ui["UI action<br/>(click, drag, field, shortcut)"] --> edit["store.applyEdit"]
+  edit --> op["pure operation<br/>(core/model)"]
+  op --> hist["history.record<br/>(merge, cap 100)"]
+  hist --> render["re-render<br/>canvas + panels"]
+  hist --> save["autosave<br/>(debounced)"]
+  load["localStorage / JSON file"] --> pipe["validation pipeline<br/>parse → envelope → version → schema → invariants"]
+  pipe -->|valid| replace["replace document<br/>(clears history)"]
+  pipe -->|invalid| recover["recovery banner<br/>(original kept)"]
+```
+
+**Key decisions** (full records in the [learning log](docs/learning-log.md#3-architecture-decision-records)):
+- **Normalised document model:** `{ page, rootIds, nodes }`, so moves and lookups don't walk a tree (ADR-001).
+- **Snapshot undo/redo:** immutable snapshots with a 500 ms sliding merge window per field, so a typed word is one undo step (ADR-002).
+- **Framework-free core:** all domain logic is pure TypeScript and Zod; time and IDs are injected, so it is deterministic under test (ADR-003).
+- **Zod as the single source of truth:** types come from schemas, and the same schemas validate stored and imported data (ADR-006).
+- **Ordered validation pipeline with a version envelope:** future versions are rejected rather than downgraded, and invalid data is never silently destroyed (ADR-008).
+- **Registry-driven components:** each type's behaviour lives in one core definition; React renderers are an exhaustive `Record<ComponentType, …>`, so a missing renderer is a type error.
+
+## Tech stack
+
+| Kind | Packages (pinned exactly) |
+|---|---|
+| App | Next.js 16 (App Router), React 19, TypeScript 6.0 (strict) |
+| UI | Ant Design 6, @dnd-kit |
+| State and validation | Zustand 5 (vanilla store), Zod 4 |
+| Testing | Vitest 5 + Testing Library + jsdom, Playwright 1.57 + axe-core |
+| Quality | ESLint 9 (`eslint-config-next`), Prettier |
+
+The dependency list is closed: adding a package needs an explicit approval ([AGENTS.md §3](AGENTS.md#3-stack-and-approved-dependencies)). Some versions are held back deliberately; for example, Playwright stays on 1.57 because newer releases have no browser builds for macOS 13.
+
+## Getting started
+
+**Requirements:** Node.js **24.15 or newer** (see `.nvmrc`) and npm.
+
+```bash
+nvm use                 # Node 24
+npm ci                  # install the locked dependency tree
+npm run dev             # http://localhost:3000
+```
+
+To run the end-to-end tests, install the Playwright browsers once:
+
+```bash
+npx playwright install chromium firefox webkit
+```
+
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Development server |
+| `npm run build` / `npm run start` | Production build / serve |
+| `npm run typecheck` | TypeScript, no emit |
+| `npm run lint` | ESLint, including the layer-boundary rules (0 warnings allowed) |
+| `npm run format:check` | Prettier check |
+| `npm run test` | Unit and component tests (Vitest) |
+| `npm run test:coverage` | Tests with enforced coverage thresholds |
+| `npm run e2e` | Playwright on Chromium, Firefox and WebKit against a production build |
+| `npm run verify` | The full gate: format → lint → typecheck → coverage → build → E2E |
+
+No environment variables, accounts or network services are needed. Everything runs locally in the browser.
+
+## Testing and quality
+
+Results of the last full `npm run verify` (2026-12-07, after the Phase 7 commit `403b2dc` and the application title rename; the numbers match the Phase 7 run):
+
+| Check | Result |
+|---|---|
+| Unit and component tests | **963 passed** in 53 files (core 26, features 17, platform 6, state 4) |
+| End-to-end tests | **249 passed:** 83 tests × Chromium, Firefox and WebKit |
+| Coverage, overall | 98.37% lines · 91.48% branches · 97.27% statements |
+| Coverage thresholds (enforced) | `core/**` ≥ 90% lines and ≥ 85% branches; overall ≥ 75% lines |
+| Types, lint, formatting | 0 errors, 0 warnings, Prettier-clean |
+
+**What the tests cover**
+- **History semantics:** every row of the specified undo/redo table, plus property-based (randomised) tests of the document operations and the store.
+- **Validation pipeline:** each failure path (unparseable, bad envelope, future version, schema, invariants), with storage seeded with bad data in E2E.
+- **Drag and drop:** pointer and keyboard drags, rejected drops, and drags at fractional canvas scales.
+- **Accessibility:** axe scans of the editor and preview mode (no serious or critical violations); controls tested through roles and labels.
+- **Layout:** controls asserted visible, unclipped and not covered at 1920, 1440, 1280 and 1024 px window widths.
+- **Regression tests:** every bug fix adds a regression test; for the Phase 7 fixes, each new test was confirmed to fail without its fix.
+
+**Not yet verified** (scheduled for P8–P10, as defined in the [PRD](docs/PRD.md#4-non-functional-requirements)): performance targets (edit and undo latency, initial load), the full keyboard-only journey, export security against an attack-payload corpus, and the "no network requests" assertion. Until measured, they are recorded as "not yet verified", not as passing.
+
+## How it was built
+
+The application was built with an AI coding agent (Claude Code) working under written rules, with a human owning every decision. The goal was to show that AI assistance can be used with the same discipline expected from a professional team.
+
+**Documents before code.** Requirements, design and plan were written and approved before the first line of application code:
+- [PRD](docs/PRD.md): functional requirements, non-functional requirements with measurable targets, user stories.
+- [SPEC](docs/SPEC.md): architecture, data model, exact history semantics, validation order, export security rules.
+- [PLAN](PLAN.md): 12 phases (P0–P11), each with tasks, acceptance criteria and an evidence table.
+- [AGENTS.md](AGENTS.md): the rules every agent follows: approved dependencies, layer boundaries, conventions, approval checkpoints, definition of done.
+
+**The loop for every phase**
+
+```
+plan → human approval → failing tests → implementation → npm run verify
+     → evidence recorded in PLAN → manual review in a browser → approval → commit
+```
+
+- **Human approval gates.** The agent stops for approval before starting or closing a phase, adding a dependency, changing the schema, deviating from the spec, weakening any test or threshold, and before any commit. Decisions are recorded with IDs (for example, P7-D9) and reasons.
+- **Test-driven core.** `core/` and `state/` changes start with failing Vitest tests; UI features ship with component tests and E2E tests that follow the user stories.
+- **Evidence, not claims.** Each phase records the commands run, pass/fail and key numbers; anything not run is recorded as "not run".
+- **Manual UX review.** A human reviews each phase in a real browser. This found problems the automated suite did not (see the case study below), and each one became a regression test.
+- **Honest learning log.** The [learning log](docs/learning-log.md) records where AI assistance helped and where it misled, including an unsafe mutation-testing approach in P3 that was replaced with an isolated one.
+
+## Case study: Phase 7 layout and auto-fit canvas
+
+Phase 7 added responsive preview. It passed every automated check, then needed three rounds of manual review:
+
+1. **The header clipped at narrower widths.** The Ant Design header has a fixed height; when the toolbar wrapped, rows were cut off. The suite had 165 green E2E tests, but they found controls by role and never checked their on-screen geometry. **Fix:** a content-sized header, plus 24 new E2E tests that assert each control is visible, unclipped and not covered, at four window widths.
+2. **The toolbar was too wide.** It was redesigned into three groups (history and node actions, a centred width selector, document actions), with icon-only buttons and tooltips. The existing axe tests then caught two contrast failures in the new primary and hover styles, which were fixed with header-scoped colour tokens.
+3. **The 1280 px Desktop frame forced horizontal scrolling on laptop screens.** The original decision (P7-D2) said "no transform scaling". After re-checking its reasons, a new decision (P7-D9) replaced it: the frame keeps its logical width and is scaled down to fit with a CSS transform, recalculated with a `ResizeObserver`. Supporting details:
+   - The drag-and-drop hit-testing uses screen coordinates, so it works unchanged at any scale; E2E tests confirm drops at fractional scales.
+   - Scroll positions are saved in page units, so leaving preview restores the same place even if the scale changed.
+   - A read-only "Canvas N%" indicator sits outside the screen-reader live region, so resizing never causes announcements.
+
+Each round followed the same loop: reproduce, plan, approve, test first, fix, full verification, manual re-review. The decisions and their trade-offs are in [PLAN.md (P7)](PLAN.md#p7--responsive-preview-and-preview-mode) and the [learning log (P7)](docs/learning-log.md#p7--responsive-preview-and-preview-mode-2026-12-07).
+
+## Roadmap
+
+| Phase | Scope | Status |
+|---|---|---|
+| P0–P7 | Documentation, tooling, core model, history, persistence, editor UI, drag and drop, responsive preview | ✅ Done |
+| P8 | Secure standalone HTML export: escaping per context, URL allowlist, validated CSS, no scripts, attack-payload test corpus | ⬜ Not started |
+| P9 | Rule-based inspector for accessibility, SEO and design issues; provider interface for a future server-side model | ⬜ Not started |
+| P10 | Hardening: performance measurement, keyboard-only journey, cross-browser and accessibility sweep | ⬜ Not started |
+| P11 | Deployment and demonstration | ⬜ Not started |
+
+## Known limitations
+- **No HTML export or inspector yet** (P8, P9).
+- **Breakpoints are preview widths, not responsive styles.** Every property applies at all widths; layouts adapt through wrapping rows and fluid images. Per-breakpoint overrides are out of scope for the MVP.
+- **Controls inside the canvas shrink with it.** When the frame is scaled down, its selection handles and node toolbars are drawn smaller.
+- **Single document, stored in this browser only.** No accounts, sync or image upload; images are referenced by URL.
+- **Performance targets are not measured yet** (P10).
+- Undo history is in memory and does not survive a reload (the document does).
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/PRD.md](docs/PRD.md) | Requirements (FR-1–FR-23), non-functional targets (NFR-1–NFR-12), user stories |
+| [docs/SPEC.md](docs/SPEC.md) | Architecture and design specification |
+| [PLAN.md](PLAN.md) | Phases, approved decisions, evidence tables |
+| [docs/learning-log.md](docs/learning-log.md) | Architecture decision records, workflow, lessons per phase |
+| [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | Rules for coding agents and contributors |
+
+## License
+
+[MIT](LICENSE)

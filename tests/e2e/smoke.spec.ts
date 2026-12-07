@@ -9,9 +9,9 @@ test.describe('P1 smoke', () => {
 
     await page.goto('/');
 
-    await expect(page).toHaveTitle('AI-Assisted Website Builder');
+    await expect(page).toHaveTitle('Visual Website Builder');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'AI-Assisted Website Builder' }),
+      page.getByRole('heading', { level: 1, name: 'Visual Website Builder' }),
     ).toBeVisible();
     // P5 replacement of the P1 placeholder assertions: the canvas region with the blank
     // page's single empty section.

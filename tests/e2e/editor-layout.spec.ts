@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }) => {
 const header = (page: Page) => page.getByRole('banner');
 const footer = (page: Page) => page.getByRole('contentinfo');
 const title = (page: Page) =>
-  page.getByRole('heading', { level: 1, name: 'AI-Assisted Website Builder' });
+  page.getByRole('heading', { level: 1, name: 'Visual Website Builder' });
 /** Every operable control in a header toolbar: buttons and the (label-wrapped) radios. */
 const controls = (toolbar: Locator) => toolbar.locator('button, label:has(input[type="radio"])');
 

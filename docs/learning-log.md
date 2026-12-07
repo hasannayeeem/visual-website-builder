@@ -90,6 +90,7 @@ Log (this file + PLAN) → Human review → next phase
 - **Decision:** A fixed-width, scoped `.aiwb-canvas` frame with a shared base stylesheet; no transform scaling. Rely on intrinsic responsiveness (SPEC §10).
 - **Alternatives:** an iframe gives true isolation and media queries, but complicates dnd-kit across frames, focus management and the store connection.
 - **Consequences:** a simpler DnD and accessibility story. Media queries can't be previewed, which is acceptable because MVP props are not per-breakpoint (ADR-010). The migration path is documented.
+- **Partially superseded (2026-12-07) by P7-D9 (auto-fit canvas):** "no transform scaling" no longer holds. The frame keeps its logical breakpoint width but is scaled **down** (never up) with a CSS transform to fit the work area (SPEC §10.2). The rest of this ADR stands: a scoped container, not an iframe, with the shared base stylesheet and intrinsic responsiveness.
 
 ### ADR-005 — Rule-based inspector; server-side LLM only in future
 - **Context:** No paid LLM in core functionality; the security of API keys.
@@ -353,7 +354,7 @@ These are recorded as PLAN risks R1–R4.
 - **Decisions:** P3-D1 to P3-D4 were each checked against the code.
 - **Test corrections:** each of the two is traced to an exact SPEC rule (§5.2 selection chain; §6.2 "Coalescing break" row). Neither was weakened, because the behaviour each one stopped asserting wrongly is asserted correctly in its own dedicated test.
 - **Hygiene:** all temporary changes were confirmed reverted.
-- **Gates:** each re-run with its exit code captured (all 0); dependencies unchanged since `79da956`.
+- **Gates:** each re-run with its exit code captured (all 0); dependencies unchanged since `fae51d8`.
 - **Limitation found, not changed:** a clock moving backwards would still allow coalescing. No requirement covers it, so it's documented rather than implemented, per the *ask, then implement* rule.
 
 **Lesson:** when a test is corrected, the closing evidence should show (1) the spec rule that justifies it and (2) where the behaviour the test previously asserted is now asserted correctly. That is what tells a fix apart from weakening a test.
@@ -387,7 +388,7 @@ These are recorded as PLAN risks R1–R4.
 - 638 tests in 29 files (632 at the recovery closing, plus 6 M10 regression tests).
 - `src/core`: 100% lines, 99.00% branches.
 - `test:coverage`, `lint`, `typecheck`, `verify` and `git diff --check` all exit 0; untracked-file whitespace check clean.
-- Dependencies and coverage thresholds unchanged since `cbd1ac6`.
+- Dependencies and coverage thresholds unchanged since `f88609b`.
 - **Mutation testing, final:** all 12 mutants detected by clean assertion failures; 0 crashes, 0 timeouts, 0 survived, 0 invalid.
 - **Before the M10 regression test:** 11 clean detections and 1 crash (M10).
 
@@ -460,7 +461,7 @@ Checking those against SPEC found one more conflict: SPEC §7 says Esc deselects
 **Final results** (2026-12-07; details in PLAN P5):
 - `npm run verify` exit 0: 784/784 unit and component tests (638 baseline kept, +146), E2E 69/69 (23 × 3 browsers).
 - `src/core` 100% lines, 98.92% branches; overall 98.24% lines.
-- Dependencies, lockfile and coverage thresholds unchanged since `47470e0`; no `dangerouslySetInnerHTML`, no ignore comments, no `.only`/`.skip`.
+- Dependencies, lockfile and coverage thresholds unchanged since `ebe98b7`; no `dangerouslySetInnerHTML`, no ignore comments, no `.only`/`.skip`.
 - Only two pre-P5 tests changed, both placeholder replacements listed in PLAN.
 
 **Found during implementation**
@@ -490,7 +491,7 @@ Checking those against SPEC found one more conflict: SPEC §7 says Esc deselects
 - **Re-read the SPEC sections a phase cites before declaring it done.** The task list in PLAN was paraphrased from SPEC and dropped "and properties panel"; tests written from the task list couldn't catch that.
 - **AI assistance:** fast at generating the component, test and E2E scaffolding from the SPEC and refinements; it misjudged library behaviour several times (AntD's hidden listbox, animation leftovers in jsdom, timer interactions), each caught by running the tests rather than by reasoning.
 
-**Final approval (human, 2026-12-07):** Phase 5 was reviewed (implementation report, final self-review, manual browser review), approved and committed as `a7255af` ("Complete Phase 5 editor UI, properties, shortcuts, and persistence wiring"; not pushed). The approval covers decisions P5-D1 to P5-D5, requirements R1–R7, the two self-review fixes, the manual-review antd correction with its test guard, and technical debt TD-1 (ADR-011). The productivity row in PLAN has no time figures because time was not measured.
+**Final approval (human, 2026-12-07):** Phase 5 was reviewed (implementation report, final self-review, manual browser review), approved and committed as `c12de51` ("Complete Phase 5 editor UI, properties, shortcuts, and persistence wiring"; not pushed). The approval covers decisions P5-D1 to P5-D5, requirements R1–R7, the two self-review fixes, the manual-review antd correction with its test guard, and technical debt TD-1 (ADR-011). The productivity row in PLAN has no time figures because time was not measured.
 
 ---
 
@@ -514,7 +515,7 @@ Checking those against SPEC found one more conflict: SPEC §7 says Esc deselects
 
 **Results** (2026-12-07; details in PLAN P6): `npm run verify` exit 0; 910/910 unit and component tests (+126); E2E 105/105 (35 × 3 browsers); `features/dnd` 98.61% lines; dependencies, lockfile and thresholds unchanged.
 
-**Human review and approval (2026-12-07):** a manual browser review passed all 13 checks. The human approved the implementation and all five reported decisions: the `core/model/drop.ts` location, the SPEC §8.2/§8.4 wording (including Tab cancelling a keyboard drag), the footer-scoped status-bar E2E query, the jsdom `scrollIntoView` stub with the per-file test timeout, and the handle/root-gap layout. Implementation commit: `58052cb` ("Complete Phase 6 drag-and-drop implementation"; not pushed). No manual-review findings needed correction, unlike P5.
+**Human review and approval (2026-12-07):** a manual browser review passed all 13 checks. The human approved the implementation and all five reported decisions: the `core/model/drop.ts` location, the SPEC §8.2/§8.4 wording (including Tab cancelling a keyboard drag), the footer-scoped status-bar E2E query, the jsdom `scrollIntoView` stub with the per-file test timeout, and the handle/root-gap layout. Implementation commit: `49c8851` ("Complete Phase 6 drag-and-drop implementation"; not pushed). No manual-review findings needed correction, unlike P5.
 
 ### P7 — Responsive preview and preview mode (2026-12-07)
 

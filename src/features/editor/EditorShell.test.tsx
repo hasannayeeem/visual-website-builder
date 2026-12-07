@@ -11,7 +11,7 @@ describe('EditorShell', () => {
     render(<EditorShell />);
 
     expect(
-      screen.getByRole('heading', { level: 1, name: 'AI-Assisted Website Builder' }),
+      screen.getByRole('heading', { level: 1, name: 'Visual Website Builder' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: 'Component library' })).toBeInTheDocument();
     // P5 replacement of the P1 placeholder assertion: the canvas is a labelled region

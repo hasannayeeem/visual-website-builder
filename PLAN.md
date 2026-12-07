@@ -10,6 +10,7 @@
 - Each phase is small and can be verified on its own.
 - A phase starts only after human approval, and ends only after a human reviews its evidence (AGENTS.md §8).
 - Evidence tables contain **real** results only; anything not run is recorded as "not run".
+- **Commit hashes:** on 2026-12-07, before the first push, the author and committer email of every commit was changed to a GitHub noreply address. File contents, messages and dates are unchanged, but every hash changed. All hashes in this file, the learning log and the README are the rewritten ones; the commands in older evidence rows give the same results with them.
 - NFR thresholds live in PRD §4. This plan references them by ID and does not restate them.
 
 ---
@@ -19,13 +20,13 @@
 | Phase | Title | Depends on | Status |
 |---|---|---|---|
 | P0 | Documentation | — | ✅ Done (approved 2026-12-02) |
-| P1 | Project scaffold and tooling | P0 | ✅ Done (approved; commit `eb98738`) |
-| P2 | Core model and component registry | P1 | ✅ Done (approved; commit `79da956`) |
-| P3 | Store and undo/redo history | P2 | ✅ Done (approved; commit `cbd1ac6`) |
-| P4 | Persistence, validation pipeline, JSON import/export | P2, P3 | ✅ Done (approved 2026-12-07) |
-| P5 | Editor UI, properties, page settings, shortcuts | P3, P4 | ✅ Done (approved 2026-12-07; commit `a7255af`) |
-| P6 | Drag and drop | P5 | ✅ Done (approved 2026-12-07; commit `58052cb`) |
-| P7 | Responsive preview and preview mode | P5 | ✅ Done (approved 2026-12-07; single commit "Complete Phase 7 responsive preview, compact toolbar, and auto-fit canvas") |
+| P1 | Project scaffold and tooling | P0 | ✅ Done (approved; commit `fb82876`) |
+| P2 | Core model and component registry | P1 | ✅ Done (approved; commit `fae51d8`) |
+| P3 | Store and undo/redo history | P2 | ✅ Done (approved; commit `f88609b`) |
+| P4 | Persistence, validation pipeline, JSON import/export | P2, P3 | ✅ Done (approved 2026-12-07; commit `ebe98b7`) |
+| P5 | Editor UI, properties, page settings, shortcuts | P3, P4 | ✅ Done (approved 2026-12-07; commit `c12de51`) |
+| P6 | Drag and drop | P5 | ✅ Done (approved 2026-12-07; commit `49c8851`) |
+| P7 | Responsive preview and preview mode | P5 | ✅ Done (approved 2026-12-07; commit `403b2dc`) |
 | P8 | Secure HTML export | P2 (core), P5 (UI trigger) | ⬜ Not started |
 | P9 | Inspector | P2, P5, P8 (`safeUrl`) | ⬜ Not started |
 | P10 | Hardening: E2E, a11y, performance, cross-browser | P5–P9 | ⬜ Not started |
@@ -261,7 +262,7 @@ Uncovered branches: 4 defensive branches. Three are in `operations.ts`: an inter
 | D4: atomic auto-Section | ✅ the leaf's ID is returned; there are exactly 2 nodes; non-empty or non-zero-index root leaf placements are rejected; the randomized suite exercised the path |
 | Scope | ✅ no store, history, persistence, export, `safeUrl`, `resolveDrop`, UI or P3+ code in `src/` |
 | Boundaries | ✅ every new file is in `src/core/` and imports only `zod` and core modules (lint-enforced) |
-| Dependencies | ✅ `package.json` and `package-lock.json` unchanged since `eb98738` (`git diff --quiet`) |
+| Dependencies | ✅ `package.json` and `package-lock.json` unchanged since `fb82876` (`git diff --quiet`) |
 | Temporary files | ✅ none in the repo. The mutation-check backup was kept in the scratchpad and deleted. `coverage/` and other generated output are git-ignored. |
 
 **Uncovered branches (4), reviewed; no tests added only to reach 100%:**
@@ -388,7 +389,7 @@ After restoring, 63/63 pass.
 | 500 ms boundary and 100-step limit | ✅ Fake timers: 500 ms merges, 501 ms doesn't; sliding window. 101st edit: `past.length === 100`, the oldest reachable state is after edit 1, and a further undo does nothing. |
 | Temporary changes restored | ✅ No `MUTANT`, `SEEN_COUNTS`, `console.log`/`warn` or `if (false)` markers in `src/`. The P3 scratchpad backups (`mut.bak`, `prop.bak`) were deleted. No `*.bak`, `*.orig`, `*.tmp`, `*.log`, `*.rej`, `*~` or `.DS_Store` in the repo. Generated output (`coverage/`, `.next/`, `playwright-report/`, `test-results/`, `tsconfig.tsbuildinfo`, `next-env.d.ts`) is git-ignored. The scratchpad files from P1/P2 sit outside the repository. |
 | Quality gates (exit codes) | ✅ `npm run test:coverage` **0** · `npm run lint` **0** · `npm run typecheck` **0** · `npm run verify` **0** (full unfiltered output reviewed) · `git diff --check` **0** |
-| Dependencies | ✅ `git diff --quiet 79da956 -- package.json package-lock.json`: exit **0** (unchanged) |
+| Dependencies | ✅ `git diff --quiet fae51d8 -- package.json package-lock.json`: exit **0** (unchanged) |
 | Results | ✅ 391 tests in 19 files. `src/core`: lines 100% (337/337), branches 98.86% (260/263). `src/state`: lines 100% (51/51), branches 100% (32/32). Overall: lines 100%, branches 98.98% (292/295). |
 
 **Remaining limitations**
@@ -456,8 +457,8 @@ After restoring, 63/63 pass.
 | Types | `npm run typecheck` | ✅ **exit 0** |
 | Full regression | `npm run verify` | ✅ **exit 0**: format:check, lint, typecheck, test:coverage (638/638), build, and E2E 3/3 (chromium, webkit, firefox) |
 | Whitespace | `git diff --check`, plus the same check on every untracked file (trailing whitespace, conflict markers, final newline) | ✅ `git diff --check` exit 0; untracked check found nothing |
-| Dependencies | `git diff --quiet cbd1ac6 -- package.json package-lock.json` | ✅ exit 0 (unchanged) |
-| Coverage thresholds | `git diff --quiet cbd1ac6 -- vitest.config.mts` | ✅ exit 0 (unchanged: 75% lines overall; `src/core/**` 90% lines, 85% branches) |
+| Dependencies | `git diff --quiet f88609b -- package.json package-lock.json` | ✅ exit 0 (unchanged) |
+| Coverage thresholds | `git diff --quiet f88609b -- vitest.config.mts` | ✅ exit 0 (unchanged: 75% lines overall; `src/core/**` 90% lines, 85% branches) |
 | Hygiene | grep for mutation/debug markers, coverage-ignore comments, `.only`/`.skip`; stray `*.bak`/`*.orig`/`*.tmp`/`*.rej`; git worktrees | ✅ none; only the main worktree |
 
 **Coverage** (`coverage/coverage-summary.json`)
@@ -531,7 +532,7 @@ The 3 P2 defensive branches (`operations.ts`, `queries.ts`) are unchanged.
 
 **Changes to earlier-phase files (approved by the human, 2026-12-07)**
 - `src/core/model/schema.ts`: `RESERVED_NODE_IDS` is now exported, with no behaviour change. The pipeline needs it because **Zod 4 silently skips a `"__proto__"` key in `z.record`**: no validation, no issue, the entry just disappears. A probe confirmed this, while `constructor` and `prototype` are reported. Approved rule I-1 therefore needs an explicit own-key scan of `document.nodes`; mutant M01 proves it is tested.
-- `src/state/editorStore.property.test.ts`: the P3 randomized suite gets an explicit 30 s timeout. It takes ~2.5 s alone (2.38 s at `cbd1ac6`, 2.48 s with P4, so no regression), but went over Vitest's 5 s default under coverage alongside the new 2 MB suites. Assertions, seeds and step counts are unchanged.
+- `src/state/editorStore.property.test.ts`: the P3 randomized suite gets an explicit 30 s timeout. It takes ~2.5 s alone (2.38 s at `f88609b`, 2.48 s with P4, so no regression), but went over Vitest's 5 s default under coverage alongside the new 2 MB suites. Assertions, seeds and step counts are unchanged.
 
 **Test corrections and removals during P4 (reviewed)**
 | Change | Justification | Coverage impact |
@@ -634,11 +635,11 @@ The M10 regression-test changes (above) only **add** assertions. No existing ass
 | Check | Command | Result |
 |---|---|---|
 | Full regression | `npm run verify` | ✅ **exit 0**: format:check, lint, typecheck, test:coverage (784/784), build, E2E **69/69** (23 tests × chromium, firefox, webkit; no skip, no `.only`, no retries configured) |
-| Tests | `npm run test:coverage` (inside verify) | ✅ 45 files, **784** tests. Baseline 638 in 29 files at `47470e0`: all kept; **+146** new (core 60, platform 4, features 82 including the 1 new EditorShell test and 2 from the final review) |
+| Tests | `npm run test:coverage` (inside verify) | ✅ 45 files, **784** tests. Baseline 638 in 29 files at `ebe98b7`: all kept; **+146** new (core 60, platform 4, features 82 including the 1 new EditorShell test and 2 from the final review) |
 | Lint | `npm run lint` (inside verify) | ✅ 0 errors, 0 warnings |
 | Types | `npm run typecheck` (inside verify) | ✅ exit 0 |
 | Whitespace | `git diff --check` + untracked-file check | ✅ exit 0; untracked check found nothing |
-| Dependencies and thresholds | `git diff --quiet 47470e0 -- package.json package-lock.json vitest.config.mts` | ✅ exit 0 (unchanged) |
+| Dependencies and thresholds | `git diff --quiet ebe98b7 -- package.json package-lock.json vitest.config.mts` | ✅ exit 0 (unchanged) |
 | Forbidden patterns | grep `dangerouslySetInnerHTML`; coverage-ignore comments; `.only(`/`.skip(` in `src` and `tests` | ✅ none |
 | Stability of the multi-tab E2E | `playwright test … -g "another tab" --repeat-each` | ✅ firefox 10/10; chromium + webkit 10/10 (after the `expect.poll` fix below) |
 
@@ -748,7 +749,7 @@ Reviewed every P5 change against PRD, SPEC, PLAN, ADRs and R1–R7, looking for 
 
 **Review checkpoint:** required, including a demonstration of the running app (instructions in the P5 final report).
 
-**Status: completed, reviewed and approved (human, 2026-12-07); committed as `a7255af`** ("Complete Phase 5 editor UI, properties, shortcuts, and persistence wiring"; 60 files; not pushed).
+**Status: completed, reviewed and approved (human, 2026-12-07); committed as `c12de51`** ("Complete Phase 5 editor UI, properties, shortcuts, and persistence wiring"; 60 files; not pushed).
 - **Review path:** implementation report → final self-review (2 findings fixed test-first) → acceptance of TD-1 → manual browser review (antd deprecation finding corrected, test guard added) → approval → commit.
 - **Final verification before the commit:** `npm run verify` exit 0 (784/784 tests, E2E 69/69 on Chromium, Firefox and WebKit); `git diff --cached --check` exit 0. The evidence above is unchanged.
 - **Carried forward:** TD-1 (ADR-011, reassess at P10) and the remaining limitations listed above.
@@ -797,7 +798,7 @@ Defaults accepted with the plan: Section interiors are invalid targets for Secti
 | E2E (Playwright, Chromium + Firefox + WebKit) | ✅ 105/105 | 35 × 3; new `drag-drop.spec.ts` 12 × 3 (keyboard US-4, pointer midpoint, empty Section, root reorder, 3 invalid drops, library add/click guard, drop → undo, Esc cancel, axe mid-drag) |
 | Red phase | ✅ confirmed | `drop.test.ts`, `dndHelpers.test.ts`, `dragController.test.ts` failed (modules missing) before implementation |
 | `git diff --check` + untracked files | ✅ | no whitespace errors |
-| `git diff --quiet a7255af -- package.json package-lock.json vitest.config.mts` | ✅ exit 0 | no dependency, lockfile or threshold change |
+| `git diff --quiet c12de51 -- package.json package-lock.json vitest.config.mts` | ✅ exit 0 | no dependency, lockfile or threshold change |
 | Grep: `dangerouslySetInnerHTML`, `.only`/`.skip`, `eslint-disable`, `@ts-ignore` in new code | ✅ none | |
 
 **Deviations and changes to existing tests (for review)**
@@ -809,7 +810,7 @@ Defaults accepted with the plan: Section interiors are invalid targets for Secti
 - `FocusRequest` takes an optional target (`'select'` default, `'handle'`); existing callers unchanged. The node-label helper moved from `NodeFrame` to `canvas/nodeLabel.ts` for reuse.
 - Layout: drag handles beside each select target, and 12 px root gaps replace the 12 px Section bottom margin (static; no shift during a drag).
 
-**Status: completed, reviewed and approved (human, 2026-12-07); committed as `58052cb`** ("Complete Phase 6 drag-and-drop implementation"; 35 files; not pushed).
+**Status: completed, reviewed and approved (human, 2026-12-07); committed as `49c8851`** ("Complete Phase 6 drag-and-drop implementation"; 35 files; not pushed).
 - **Review path:** implementation report → manual browser review (13/13 checks passed) → approval of the implementation and all five reported decisions, including the test-harness adjustments → commit.
 - **Final checks before the commit:** the `npm run verify` evidence above (exit 0) is the final run, with no code changes since; `git diff --cached --check` exit 0; no dependency, lockfile or threshold change staged. The evidence above is unchanged.
 
@@ -854,7 +855,7 @@ Defaults accepted with the plan: Section interiors are invalid targets for Secti
 | E2E (Playwright, Chromium + Firefox + WebKit) | ✅ 165/165 (first run) | 105 baseline kept (assertions unchanged, now at 1920 × 1080) + `responsive-preview.spec.ts` 20 × 3: 11 at 1920 × 1080, 7 at 1280 × 720, 2 at 1024 × 768 |
 | Red phase | ✅ confirmed | `baseStylesheet.test.ts` and `preview.test.tsx` failed (modules missing) before implementation |
 | `git diff --check` + untracked files | ✅ | no whitespace errors |
-| `git diff --quiet 2ad1adb -- package.json package-lock.json vitest.config.mts` | ✅ exit 0 | no dependency, lockfile or threshold change |
+| `git diff --quiet 523048e -- package.json package-lock.json vitest.config.mts` | ✅ exit 0 | no dependency, lockfile or threshold change |
 | Grep: `dangerouslySetInnerHTML`, `.only`/`.skip`, `eslint-disable`, `@ts-ignore` in changed/new code | ✅ none | |
 
 **Manual review round 1 (human, 2026-12-07): not approved, 4 layout defects.**
@@ -970,7 +971,7 @@ Defaults accepted with the plan: Section interiors are invalid targets for Secti
 - Outside the header, AntD's default-button hover text (#4096ff, 3.0:1) is unchanged. It is a pre-existing AntD default that the axe tests only see when a button happens to be hovered; changing it app-wide is outside this toolbar-only refinement.
 - The Next.js dev indicator still overlays the bottom-right corner in `npm run dev` (over the Properties panel's bottom edge / empty footer area); it isn't present in production builds.
 
-**Status: completed, reviewed and approved (human, 2026-12-07); committed as a single commit** ("Complete Phase 7 responsive preview, compact toolbar, and auto-fit canvas"; not pushed). The hash is in the git history; a commit cannot contain its own hash.
+**Status: completed, reviewed and approved (human, 2026-12-07); committed as `403b2dc`** ("Complete Phase 7 responsive preview, compact toolbar, and auto-fit canvas"; 24 files; not pushed). The hash was added afterwards, with the portfolio documentation.
 - **Review path:** plan (2 revisions + 1 clarification) → implementation report → manual review round 1 (header clipping, footer overlap: fixed) → round 2 (compact toolbar) → round 3 (auto-fit canvas, P7-D9) → manual browser review passed → explicit approval of Phase 7, including the compact toolbar, responsive preview mode and auto-fit canvas scaling → commit.
 - **Final checks before the commit:** the last `npm run verify` (exit 0, run alone: 963/963 unit and component, 249/249 E2E, coverage 98.37% lines) is the final full run. After it, only documentation and one `playwright.config.ts` comment changed; `format:check`, `lint` and `typecheck` were re-run on that state. `git diff --cached --check` is clean. No dependency, lockfile or threshold change; no secrets, temporary scripts or generated artifacts staged.
 

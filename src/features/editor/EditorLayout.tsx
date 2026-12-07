@@ -84,7 +84,7 @@ export function EditorLayout() {
       level={1}
       style={{ margin: 0, marginInlineEnd: 8, fontSize: 18, whiteSpace: 'nowrap' }}
     >
-      AI-Assisted Website Builder
+      Visual Website Builder
     </Typography.Title>
   );
 

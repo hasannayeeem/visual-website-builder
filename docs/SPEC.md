@@ -38,14 +38,15 @@ src/
     model/                   Zod schemas, inferred types, ids, factories,
                              invariants, operations, placement rules
     components/<type>/       definition.ts per type: props schema, defaults,
-                             property-field metadata, style mapping, toHtml
+                             property-field metadata, style mapping, toHtml (planned, P8)
     registry.ts              Record<ComponentType, ComponentDefinition>
     style/                   cssValues.ts (validators), propsToStyle.ts
     history/                 pure history reducer (record / undo / redo)
-    persistence/             envelope, pipeline, migrations/, errors,
+    persistence/             envelope, pipeline, migrations/ (none yet: schema v1), errors,
                              StorageAdapter interface + MemoryStorageAdapter
-    export/                  escape.ts, url.ts, serializeHtml.ts
-    inspector/               types, InspectorProvider, rules/, contrast.ts,
+    export/                  url.ts, baseStylesheet.ts (implemented);
+                             escape.ts, serializeHtml.ts (planned, P8)
+    inspector/               (planned, P9) types, InspectorProvider, rules/, contrast.ts,
                              RuleBasedProvider
   state/                     zustand/vanilla store + slices (may import core, zustand)
   platform/                  Browser adapters: LocalStorageAdapter, file download,
@@ -58,12 +59,14 @@ src/
       fields/                Property-field-kind → AntD control mapping
       dnd/                   dnd-kit wiring (sensors, collision, overlay)
       shortcuts/             Keyboard shortcut hook
-    inspector/               InspectorPanel
+    inspector/               (planned, P9) InspectorPanel
     persistence/             Autosave hook, recovery banner, import/export UI
 tests/
   e2e/                       Playwright specs, fixtures, perf and a11y harnesses
 ```
 Unit and component tests sit next to their source as `*.test.ts(x)`.
+
+**Implementation status (through P7).** Entries marked "planned" don't exist yet. Three paths were placed differently during implementation, with the same responsibilities and dependency rules: drag and drop lives in `features/dnd/` (not `features/editor/dnd/`), property-field controls live in `features/editor/properties/` (not `fields/`), and the preview controls (P7) live in `features/editor/preview/`. The perf harnesses are planned for P10.
 
 ### 2.2 Dependency rules
 | Layer | May import | Must not import |

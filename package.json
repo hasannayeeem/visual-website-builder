@@ -2,7 +2,7 @@
   "name": "ai-assisted-builder",
   "version": "0.1.0",
   "private": true,
-  "description": "AI-Assisted Website Builder & Inspector",
+  "description": "Visual website builder: component-based page editing, drag and drop, undo/redo, responsive preview and validated local persistence",
   "engines": {
     "node": ">=24.15.0"
   },
