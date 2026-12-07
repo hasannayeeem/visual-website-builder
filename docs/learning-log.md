@@ -56,6 +56,7 @@ Log (this file + PLAN) → Human review → next phase
 | ADR-009 | Fixed hierarchy: Sections at the root, leaves inside, no nesting | Accepted |
 | ADR-010 | Preview-only breakpoints (no per-breakpoint props in MVP) | Accepted |
 | ADR-011 | Toolchain versions: latest *compatible*, pinned exactly, Node 24 LTS | Accepted (approved by human 2026-12-02) |
+| ADR-012 | Reusable, review-only `/phase-review` Claude Code skill | Accepted (approved by human 2026-12-07) |
 
 ---
 
@@ -160,6 +161,21 @@ Log (this file + PLAN) → Human review → next phase
   - **Workaround (test-only, narrowly scoped):** one documented `page as unknown as AxePage` cast in `tests/e2e/a11y-smoke.spec.ts`. No application code, configuration or dependency changed.
   - **Runtime compatibility verified:** the axe smoke test passes on Chromium, Firefox and WebKit against the 1.57.0 browsers, in every full `npm run verify` since P5 (69/69 E2E). AxeBuilder only injects and evaluates scripts through APIs that exist in both versions.
   - **Exit criteria:** remove the cast when `@playwright/test` can move to a version satisfying axe's `playwright-core` range (with the macOS/CI decision at P10, risk R1), or if a later axe release narrows the mismatch. Reassess at P10.
+
+### ADR-012 — Reusable, review-only `/phase-review` Claude Code skill
+- **Context:** Every phase ends with a human review. Until P7 the review procedure was re-typed as a prompt each time, so severity scales, verdict rules and report formats drifted between phases. The agent that implemented a phase also reviewed it, in the same conversation.
+- **Decision:** a project skill, `.claude/skills/phase-review/SKILL.md`, invoked only by a human (`/phase-review <phase>`; `disable-model-invocation: true`), run inline. It reads the phase's own PLAN section and the sections it cites, so nothing phase-specific is written into it. It reviews scope, requirements, architecture, security, regressions, tests, dependencies and documentation, and ends with a PASS, FAIL or BLOCKED verdict, findings with severities and `file:line`, and the human decisions still open. It never fixes, commits or starts a phase.
+- **Alternatives:**
+  - **More rules in AGENTS.md:** rejected. They're loaded in every session and mix standing rules with a task procedure.
+  - **A repeated prompt:** rejected because it drifts and isn't versioned.
+  - **Forked execution (`context: fork`):** evaluated and kept as an option; see Consequences.
+  - **A `PreToolUse` hook that blocks mutating commands:** deferred.
+- **Consequences:**
+  - **Enforced, demonstrated by a probe and a control run:** the model cannot invoke the skill; Edit, Write and NotebookEdit are removed while it runs; the user's permission rules still apply.
+  - **Not enforced:** Bash can still change files and Git state (a `touch` succeeded under the same restrictions). The skill states that it is not a security sandbox, and its review-only rules are instructions. The tool restrictions can also end when the user sends the next message.
+  - **Inline vs fork (same phase, same repository state):** both gave the same verdict. The fork cost about a third more and picked the more accurate base commit. Each run found one valid issue the other missed, so a review is a useful sample, not an exhaustive audit.
+  - **Independence comes from the session, not the skill:** the Phase 7 review was run by the human in a fresh Claude Code session (an agent handoff), not by the agent that built Phase 7.
+- **Approval (human, 2026-12-07):** architecture, inline V1, explicit approval before long verification gates, deferred hook, and the severity and verdict rules. Validation results are in the post-P7 learning-log entry.
 
 ---
 
@@ -557,11 +573,64 @@ Checking those against SPEC found one more conflict: SPEC §7 says Esc deselects
 
 **Results after round 3:** `npm run verify` exit 0 (run alone); 963/963 unit and component tests; E2E 249/249; coverage 98.37% lines; dependencies, lockfile and thresholds unchanged.
 
-**Final approval (human, 2026-12-07):** the manual browser review passed. The human explicitly approved Phase 7, including the compact toolbar, responsive preview mode and auto-fit canvas scaling (P7-D1 to P7-D9, the breakpoint clarification, the three manual-review rounds and the three approved assertion changes). Committed as a single commit, "Complete Phase 7 responsive preview, compact toolbar, and auto-fit canvas" (not pushed; the hash is in the git history and the closeout report). Unlike P6, P7 needed three post-implementation review rounds. **Lesson:** the automated gate proved behaviour, but only the human looking at real windows found the layout and usability problems; geometry and scale tests now guard what was found.
+**Final approval (human, 2026-12-07):** the manual browser review passed. The human explicitly approved Phase 7, including the compact toolbar, responsive preview mode and auto-fit canvas scaling (P7-D1 to P7-D9, the breakpoint clarification, the three manual-review rounds and the three approved assertion changes). Committed as a single commit, "Complete Phase 7 responsive preview, compact toolbar, and auto-fit canvas" (not pushed). After the pre-publication email rewrite its hash is `403b2dc`, as cited in PLAN. Unlike P6, P7 needed three post-implementation review rounds. **Lesson:** the automated gate proved behaviour, but only the human looking at real windows found the layout and usability problems; geometry and scale tests now guard what was found.
 
 **Results after the round 2 refinement:** `npm run verify` exit 0; 952/952 unit and component tests; E2E 195/195; coverage 98.39% lines; dependencies, lockfile and thresholds unchanged.
 
 **Results after the round 1 correction** (2026-12-07; details in PLAN P7): `npm run verify` exit 0; 947/947 unit and component tests; E2E 189/189 (165 + 24 layout); coverage unchanged (98.38% lines); dependencies, lockfile and thresholds unchanged.
+
+### Post-P7 — Portfolio publication and the phase-review skill (2026-12-07)
+Not a PLAN phase. Covers the work between P7 and P8, each step approved separately by the human.
+
+**Publication.** Added a README, screenshots and the MIT license, and renamed the visible application title to "Visual Website Builder" (approved). Before the first public push, the commit email was rewritten to a GitHub noreply address with a tested, reversible procedure: backup bundle, an old-to-new hash map checked commit by commit, and only exact matches of the old address changed. File contents, messages, dates and co-author lines were unchanged. Only `main` was pushed.
+
+**Phase-review skill (ADR-012).** Validated before any real use, with real non-interactive invocations and disposable repository copies for anything that needed a defect or a modified skill:
+
+| Check | Result |
+|---|---|
+| Discovery and explicit invocation | The skill is listed at session start; `/phase-review` runs it |
+| No model invocation | A plain request for a phase review made 0 skill calls |
+| Invalid input: empty, `42`, `abc`, `7; touch …` | BLOCKED with usage. The injected command never ran. |
+| Unstarted phase (P8) | BLOCKED: nothing to review |
+| Negative control (copy with a simulated P8 in progress) | FAIL. All four seeded defects found at the right `file:line`: incomplete escaping (Critical), an unapproved dependency, a skipped security test, an unjustified suppression |
+| Completed phase (P6), unchanged skill | PASS on historical evidence, with the current working tree labelled "not verified" |
+| Repository integrity | Byte-identical before and after every run (HEAD, refs, status, SHA-256 of every file) |
+| Enforcement probe vs control | Edit and Write blocked only because of the skill's restriction. Bash writes not blocked. |
+| Independent P7 review (fresh session, human-run) | PASS. Full `npm run verify` on `86e2ae2`: exit 0, 963/963 unit, 249/249 E2E (83 per browser), coverage 98.37% lines. Findings F1–F7 resolved or deferred (PLAN, "Post-P7 changes"). |
+
+**Corrections after validation (v1 revision):**
+- The base commit is now the parent of the phase's first commit. One run had used the previous phase's implementation commit.
+- Later commits up to HEAD that touch the phase's files are reviewed too.
+- Pre-flight and post-flight integrity checks were added.
+- Stopping a running process now needs approval. The independent review had stopped a dev server, with approval.
+- Output redirection to files is no longer allowed. Two runs had tried to write logs to a temporary directory.
+- Ignored artifacts are expected, and the report gains Environment actions and Artifacts changed sections.
+
+The revised skill was re-checked in a clean copy: correct P6 base, BLOCKED on invalid input, and the new report sections present.
+
+**Lessons:**
+- **Prove which restriction applies.** "Permission denied" for Write looked like enforcement, but only a control run without the restriction showed that the skill's setting caused it. Bash still mutates, so the documentation says "instructions" where nothing enforces it.
+- **A test that passes on its first run is only a regression guard.** The independent review found a real gap (F1). The new test passed immediately, which shows the behaviour already existed, not that the test is sensitive. An explicit "not inside an inert panel" assertion was added so the test checks the behaviour it claims.
+- **Independent review needs a separate session.** The implementing agent's context biases what it checks. A fresh session, started by the human, made the P7 review meaningfully independent.
+- **Reviews are samples.** Two runs over the same phase each found a valid issue the other missed. The skill improves consistency, not completeness.
+
+**Intermittent E2E failure during the follow-up.** The first follow-up `verify` failed (exit 1, E2E 248/249), and was recorded as a failure rather than retried until green. Cause:
+- dnd-kit attaches its keyboard listener in a `setTimeout(0)` after announcing the pick-up.
+- The P6 lesson ("wait for the announcement") was not enough. An in-page probe showed the announcement rendering before the listener in every run.
+
+Fix (approved, test-only):
+- one shared `keyboardPickUp` helper with a `setTimeout(0)` ordering barrier
+- repeat runs passed 150/150 and 930/930 across the three browsers
+- the full `verify` passed: exit 0, 965/965, 249/249
+
+**Lesson:** a readiness signal must come from the thing that consumes the input (the listener), not from a side effect of the same event (the announcement). Repeats support a fix but cannot prove a race is gone; reading the library source gave the proof.
+
+**Deferred:**
+- two P6 test gaps, in PLAN P10 with acceptance expectations: Tab during a keyboard drag, and a drop at a middle index of a non-empty Section
+- a `PreToolUse` hook to block mutating commands during a review
+- server detection in non-interactive runs (process listing was denied, and the report said "unknown")
+
+---
 
 ## 5. Practical learning outcomes (template per phase)
 ```

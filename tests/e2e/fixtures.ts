@@ -102,3 +102,23 @@ export const statusBar = (page: Page): Locator => page.getByRole('contentinfo').
 export async function waitForSaved(page: Page): Promise<void> {
   await expect(statusBar(page)).toHaveText('All changes saved');
 }
+
+/**
+ * Picks up the node whose drag handle is named "Drag <name>" with the keyboard, and returns only
+ * once the drag is listening for keys.
+ *
+ * dnd-kit's KeyboardSensor announces the pick-up synchronously (our "current position" message)
+ * and attaches its keydown listener afterwards, in a `setTimeout(0)`. A key pressed in between is
+ * lost. That happened intermittently under the load of a full parallel run.
+ *
+ * Awaiting a `setTimeout(0)` of our own in the page is an ordering barrier, not a sleep. HTML
+ * runs timers with an equal or smaller delay in the order they were scheduled, and the sensor's
+ * timer is scheduled before the announcement renders. So our timer fires after the listener is
+ * attached.
+ */
+export async function keyboardPickUp(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: `Drag ${name}` }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('dnd-live-region')).toContainText('current position');
+  await page.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+}

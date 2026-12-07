@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   SEEDED_DOCUMENT,
   childIds,
+  keyboardPickUp,
   openEditor,
   seedStorage,
   selectTarget,
@@ -34,13 +35,6 @@ const chooseWidth = (page: Page, name: string) =>
     .locator('label')
     .filter({ has: radio(page, name) })
     .click();
-const live = (page: Page) => page.getByTestId('dnd-live-region');
-/** Keyboard pick-up; dnd-kit attaches its key listeners on the next tick (same as drag-drop.spec). */
-async function keyboardPickUp(page: Page, name: string) {
-  await page.getByRole('button', { name: `Drag ${name}` }).focus();
-  await page.keyboard.press('Space');
-  await expect(live(page)).toContainText('current position');
-}
 const workArea = (page: Page) => page.getByRole('main', { name: 'Editor' });
 const preview = (page: Page) => page.getByRole('button', { name: 'Preview', exact: true });
 const exitPreview = (page: Page) => page.getByRole('button', { name: 'Exit preview' });

@@ -131,11 +131,11 @@ No environment variables, accounts or network services are needed. Everything ru
 
 ## Testing and quality
 
-Results of the last full `npm run verify` (2026-12-07, after the Phase 7 commit `403b2dc` and the application title rename; the numbers match the Phase 7 run):
+Results of the last full `npm run verify` (2026-12-07, after Phase 7, the application title rename and the post-Phase 7 review follow-ups):
 
 | Check | Result |
 |---|---|
-| Unit and component tests | **963 passed** in 53 files (core 26, features 17, platform 6, state 4) |
+| Unit and component tests | **965 passed** in 53 files (core 26, features 17, platform 6, state 4) |
 | End-to-end tests | **249 passed:** 83 tests × Chromium, Firefox and WebKit |
 | Coverage, overall | 98.37% lines · 91.48% branches · 97.27% statements |
 | Coverage thresholds (enforced) | `core/**` ≥ 90% lines and ≥ 85% branches; overall ≥ 75% lines |

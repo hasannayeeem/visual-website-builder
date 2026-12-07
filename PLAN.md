@@ -979,6 +979,64 @@ Defaults accepted with the plan: Section interiors are invalid targets for Secti
 
 ---
 
+## Post-P7 changes (between phases; not a phase)
+Work approved by the human after the P7 closeout and before P8. It doesn't change any P7 decision.
+
+**Application name (approved 2026-12-07; commit `86e2ae2`).** The visible title and page metadata are now "Visual Website Builder", and the `package.json` description lists only implemented features. Only the four title assertions in tests changed. PRD, SPEC and AGENTS.md keep the original name, "AI-Assisted Website Builder & Inspector", deliberately: it names the full planned scope, including the inspector (P9). "AI-assisted" describes how the project is built, not an application feature.
+
+**Verification chronology.** Historical evidence above is unchanged.
+
+| Run | Code verified | Result |
+|---|---|---|
+| P7 final `verify` | the P7 tree, committed as `403b2dc` | exit 0; 963/963 unit and component; 249/249 E2E; 98.37% lines (P7 evidence above) |
+| Portfolio `verify` | the working tree after the title rename, before the portfolio commit. The commit then added only Markdown provenance and hash updates. | exit 0; identical numbers. Previously recorded only in the README. |
+| Independent P7 review (`/phase-review 7`, fresh session, human-run) | exactly `86e2ae2` | exit 0; 963/963 in 53 files; E2E 249/249 (Chromium, Firefox, WebKit 83/83 each; 0 flaky, 0 retries); 97.27% statements, 91.48% branches, 98.37% lines |
+| Follow-up `verify`, first attempt | `86e2ae2` plus the follow-up changes, before the E2E helper fix | **exit 1.** format, lint, typecheck and build passed; 965/965 in 53 files (+2, F1); 97.27% statements, 91.48% branches, 98.37% lines. E2E 248/249: one intermittent failure, below. |
+| Follow-up `verify`, after the approved test-only helper fix | `86e2ae2` plus all follow-up changes below | **exit 0.** format, lint, typecheck, build passed; 965/965 in 53 files; E2E 249/249 (83 per browser, 0 flaky, 0 retries); 97.27% statements, 91.48% branches, 98.37% lines |
+
+**Independent P7 review: findings and resolution.** Verdict PASS, no Critical or High findings.
+
+| ID | Severity | Finding | Resolution |
+|---|---|---|---|
+| F1 | Medium | No test that the persistence banner actions work in preview (SPEC §10.5 exceptions) | Regression tests added to `preview.test.tsx`: "Load newer version" and "Keep mine" in preview, including a not-inside-an-inert-panel check. They passed on the first run, so the behaviour was already correct and no production change was needed. |
+| F2 | Medium | Rename and post-P7 verification not recorded in PLAN or the learning log; product name differs between UI and planning docs | Recorded above. The planning documents keep the full-scope name, with the distinction stated. |
+| F3 | Low | Non-null `!` in tests without comments (P7 added 6; 73 earlier) | AGENTS.md §6 clarified: in tests, `!` is allowed only after the invariant is established; production code keeps the comment rule. No test refactor. |
+| F4 | Low | Unit tests don't reach a few branches: `Toolbar.tsx:98,125`, `EditorLayout.tsx:47` | Deferred to P10 (task added) |
+| F5 | Low | No preview test asserts that a Button never navigates (`renderers/index.tsx:66`) | Deferred to P10 (task added) |
+| F6 | Info | The learning log's P7 approval note didn't state the commit hash | `403b2dc` added |
+| F7 | Info | Two `as` casts, not on external data | No action |
+
+**Intermittent E2E failure found by the first follow-up `verify` (resolved with an approved test-only fix).** Recorded as first found; the resolution follows.
+- **Failing test:** `responsive-preview.spec.ts` "the breakpoint selector and \"Preview\" are disabled during a drag (P7-D7)" failed once in Chromium. After the second keyboard pick-up, `ArrowDown`/`Space` had no effect, and the page snapshot shows the drag still active.
+- **Repeat runs of that test only, against the same build:** 6 of 120 failed (browsers not captured), then 0 of 120.
+- **Not caused by this change set:** it changes no application code or E2E test.
+- **Likely cause (unconfirmed):** the known P6 pitfall. `keyboardPickUp` waits for the "current position" announcement, which can appear before dnd-kit attaches its keyboard listener, so an immediate key press can be lost. The same helper pattern exists in `drag-drop.spec.ts`.
+- **Proposed fix (approved 2026-12-07):** a test-only change in one shared helper. No assertion was weakened.
+- **Root cause confirmed:**
+  - dnd-kit's `KeyboardSensor.attach()` calls `onStart` synchronously and adds its `keydown` listener only in a `setTimeout(0)`.
+  - A throwaway in-page probe (not committed) recorded the order of events in 30 of 30 runs (10 per browser): "current position" rendered, then the listener attached.
+  - So the helper's readiness signal could arrive before the drag accepted keys.
+- **Fix:**
+  - `keyboardPickUp` now lives once, in `tests/e2e/fixtures.ts`, and is used by `drag-drop.spec.ts`, `responsive-preview.spec.ts` and the inline pick-up in `canvas-fit.spec.ts`.
+  - After the announcement it awaits one `setTimeout(0)` in the page. This is an ordering barrier, not a sleep: timers with equal delay run in the order they were scheduled, and the sensor's timer was scheduled first.
+  - The same probe showed the barrier resolving after the listener was attached in 30 of 30 runs.
+  - Two animation frames were not used, because frames are not ordered against timers.
+  - No production code, timeouts, retries or configuration changed.
+- **Targeted repeats with the fix:**
+
+  | Run | Chromium | Firefox | WebKit |
+  |---|---|---|---|
+  | the failing test, 50× | 50/50 | 50/50 | 50/50 |
+  | all 31 tests that pick up by keyboard or run near it, 10× | 310/310 | 310/310 | 310/310 |
+
+  Before the fix: 1 failure in the full run, then 6 of 120 and 0 of 120 in repeats.
+- **Limitation:** finite repeats cannot prove the race is gone. The confidence comes from the ordering argument and the probe; the repeats are supporting evidence.
+- **After the passing `verify` (approved by the human):** the final pre-commit audit removed one stale doc comment left in `responsive-preview.spec.ts` by the helper move. It was a comment-only change. Afterwards format, lint and typecheck passed, and `responsive-preview.spec.ts` passed 60/60 (20 per browser). The full `verify` was not repeated.
+
+**Phase-review skill.** `.claude/skills/phase-review/SKILL.md` is a reusable, human-invoked, review-only skill (ADR-012). Its validation evidence and limitations are in the learning log ("Post-P7").
+
+---
+
 ## P8 — Secure HTML export
 **Goal:** Deterministic, injection-safe standalone HTML.
 **Delivers:** FR-20, NFR-8. **SPEC:** §11.
@@ -1042,6 +1100,22 @@ Defaults accepted with the plan: Section interiors are invalid targets for Secti
 - [ ] Edge-case sweep: every SPEC §13 row is covered by a unit, component or E2E test (record which).
 - [ ] Fix any findings. Lowering a threshold is **not** allowed without approval.
 - [ ] `README.md`: setup, scripts, architecture overview, links to docs.
+- [ ] Deferred from the independent P7 review (see "Post-P7 changes"):
+  - F4: unit coverage for the Duplicate/Delete toolbar handlers, the standalone-toolbar preview fallback and the missing-work-area branch
+  - F5: a preview test asserting that a Button never navigates
+- [ ] Deferred P6 test gaps (found by the phase-review skill validation runs, 2026-12-07; the human deferred them to P10):
+  - **Tab during a keyboard drag:** a test that presses Tab while a node is picked up. Expected:
+    - the drag ends and the document is unchanged
+    - no history entry is added
+    - the drag-state UI (live region, disabled breakpoint selector and "Preview") returns to idle
+    - focus behaves as dnd-kit's keyboard sensor documents
+
+    If the behaviour differs from SPEC, report it before changing code.
+  - **Drop at a middle index of a non-empty Section:** a test that moves a leaf into a Section with at least two children, between them, by keyboard and by pointer. Expected:
+    - the leaf lands at exactly that index
+    - the siblings keep their order
+    - one history entry is added
+    - undo restores the original order
 
 **Acceptance criteria:** Every NFR row in the evidence table has a recorded measured value and status.
 

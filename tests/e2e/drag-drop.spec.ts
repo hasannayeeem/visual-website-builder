@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { SEEDED_DOCUMENT, childIds, openEditor, seedStorage } from './fixtures';
+import { SEEDED_DOCUMENT, childIds, keyboardPickUp, openEditor, seedStorage } from './fixtures';
 
 /** Same narrowly scoped type cast as a11y-smoke.spec.ts (TD-1, ADR-011). */
 type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
@@ -36,12 +36,6 @@ async function pointerPickUp(page: Page, source: Locator) {
 
 async function pointerMoveTo(page: Page, point: { x: number; y: number }) {
   await page.mouse.move(point.x, point.y, { steps: 8 });
-}
-
-async function keyboardPickUp(page: Page, name: string) {
-  await handle(page, name).focus();
-  await page.keyboard.press('Space');
-  await expect(live(page)).toContainText('current position');
 }
 
 test.describe('US-4 keyboard drag (P6-D7)', () => {

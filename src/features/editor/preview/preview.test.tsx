@@ -386,3 +386,55 @@ describe('drag guard (P7-D5, P7-D7; P6 rules unchanged)', () => {
     expect(state().history).toBe(before.history);
   });
 });
+
+// Regression for the independent P7 review (finding F1): SPEC §10.5 keeps the persistence
+// banner actions usable in preview, and a confirmed load shows the new page in preview.
+describe('persistence banners in preview (SPEC §10.5 exceptions)', () => {
+  /** Only a text node, so its preview has no heading while `doc` has one. */
+  const newer = buildDoc([{ id: 'x1', children: [{ id: 'x2', type: 'text' }] }]);
+  const externalChange = () =>
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY }));
+    });
+  /** Fake timers: advance them so AntD dialogs open and close. */
+  const clickAndFlush = async (name: string) => {
+    fireEvent.click(button(name));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+  };
+
+  it('"Load newer version" works in preview and the preview shows the new page', async () => {
+    const { storage } = setup();
+    enterPreview();
+    expect(canvas().querySelector('h2')).not.toBeNull(); // the original heading, in preview
+    externalChange();
+    storage.entries.set(STORAGE_KEY, serializeEnvelope(newer, 'y'));
+    // Usable, not just present: never inside the inert (hidden) editor panels.
+    expect(button('Load newer version').closest('[inert]')).toBeNull();
+
+    await clickAndFlush('Load newer version');
+    await clickAndFlush('Replace my page');
+
+    expect(state().ui.mode).toBe('preview');
+    expect(state().history.present).toEqual(newer);
+    expect(state().persistence.externalChange).toBe(false);
+    expect(canvas().querySelector('h2')).toBeNull();
+    expect(canvas().querySelector('p')).not.toBeNull();
+  });
+
+  it('"Keep mine" works in preview and leaves the page unchanged', async () => {
+    setup();
+    enterPreview();
+    externalChange();
+    expect(screen.getByText(/changed in another tab/)).toBeInTheDocument();
+    expect(button('Keep mine').closest('[inert]')).toBeNull();
+
+    await clickAndFlush('Keep mine');
+
+    expect(state().ui.mode).toBe('preview');
+    expect(state().history.present).toEqual(doc);
+    expect(state().persistence.externalChange).toBe(false);
+    expect(screen.queryByText(/changed in another tab/)).toBeNull();
+  });
+});

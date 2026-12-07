@@ -3,6 +3,7 @@ import {
   SEEDED_DOCUMENT,
   STORAGE_KEY,
   childIds,
+  keyboardPickUp,
   openEditor,
   seedStorage,
   selectTarget,
@@ -275,9 +276,7 @@ for (const viewport of [
       await page.mouse.up();
       await expect.poll(() => childIds(canvas, 's2')).toHaveLength(1);
 
-      await handle(page, 'Heading: Welcome').focus();
-      await page.keyboard.press('Space');
-      await expect(live(page)).toContainText('current position');
+      await keyboardPickUp(page, 'Heading: Welcome');
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Space');
       await expect.poll(() => childIds(canvas, 's1')).toEqual(['t1', 'h1']);

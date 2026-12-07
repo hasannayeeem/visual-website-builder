@@ -73,6 +73,7 @@ docs/           PRD, SPEC, learning log
 - **TypeScript:**
   - `strict: true` and `noUncheckedIndexedAccess: true`.
   - No `any`, and no non-null `!` assertions without a justifying comment.
+  - In tests, prefer explicit assertions and type narrowing. A non-null `!` is acceptable only when the test has already established the invariant (a preceding assertion or the test's own setup). Production code keeps the comment rule above.
   - Avoid `as` casts on external data; validate with Zod instead.
 - **Types come from Zod** (`z.infer`). Don't hand-write duplicate interfaces for schema-backed data.
 - **Exports:** named only; default exports only where Next.js requires them (`page.tsx`, `layout.tsx`).
