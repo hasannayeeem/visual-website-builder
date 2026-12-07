@@ -632,6 +632,51 @@ Fix (approved, test-only):
 
 ---
 
+### P8 — Secure HTML export (2026-12-07 to 2026-12-08)
+**Built:**
+- **Core:** `escapeText` and `escapeAttr`; `toHtml` on every component definition (P8-D1); `serializeHtml`, a pure, deterministic string builder.
+- **Shared constants:**
+  - `PAGE_DEFAULTS`, applied to both the canvas frame and the export's `body` (P8-D2)
+  - `BUTTON_BASE_CSS` (P8-D3)
+- **UI:** an "Export" menu with JSON and HTML.
+
+**Decisions:**
+- P8-D1 to P8-D8 and the SPEC edits were approved before coding.
+- One more decision came up during implementation: the "Export" menu. A third labelled button broke the approved P7 header layout, and the human chose the menu over icon-only buttons or relaxing the layout tests.
+
+**Surprises and lessons:**
+- **Measure before deciding parity.** A probe of the production build showed that canvas content inherited the editor's Ant Design font, 14 px and `rgba(0,0,0,0.88)`, while `<body>` was Times. A naive export would have looked wrong. Making both use one constant (P8-D2) turned "visually matches the canvas" into something a test can check: computed styles and boxes are equal in three browsers.
+- **Security tests must be shown to fail.** A mutation check in a disposable copy caught 8 of 9 deliberate breaks through the security suite. The ninth (not escaping `'`) is not exploitable because every attribute is double-quoted, and the `escape` unit tests catch it. This proves the suite can fail; it still covers only the specified corpus.
+- **Test-harness bugs dominate first runs.** None of the first failures in the security and E2E suites were product defects: a doctype check, a stylesheet slice, a download without an `.html` extension (Chromium opened it as text), a wrong Undo precondition, and Firefox not reporting the `file:` navigation as a request. Each was fixed by reading the failure, never by loosening an assertion.
+- **A new header button is a layout change.** The P7 layout tests, which check one row and a selector centred to 1 px, caught it immediately. It became a human decision, not a test edit.
+
+**Open: full `verify` not passing.**
+- Two attempts failed. The second failed on intermittent Firefox timeouts in the new spec, after the download was saved, and on the typing-burst undo test.
+- Diagnosis found:
+  - Firefox context-teardown hangs and an axe `page.evaluate` timeout, both in unchanged specs
+  - more failures with P8's extra tests than without them in a Firefox-only A/B
+  - no reproduction in isolation
+- **Likely cause:** machine load (macOS 13, frozen browser builds; risk R1). Not proven.
+- Fewer workers or longer timeouts need human approval.
+- **Update (2026-12-08):** with the human's approval, one run of the full `verify` chain used 2 E2E workers, a command-line override only. It passed: exit 0, 1240/1240, E2E 267/267, 98.42% lines. This is consistent with load, but the root cause is still unproven, and the default worker count may still fail intermittently on this machine.
+- **Manual review found a Button parity regression (2026-12-08).** The export stretched the Button across a stretching Section. The automated parity test missed it because it compared the export with *preview*, which had the same defect: preview and export render the Button as a direct flex item, while the edit canvas wraps it in a NodeFrame `div`. Lesson: a parity test needs the right reference. The new regression test compares each button's own size in edit mode, preview and export. The fix: `fit-content` width and height in the shared `BUTTON_BASE_CSS`. Verification after the fix, with 2 workers: exit 0, 1240/1240, E2E 270/270.
+- PLAN P8 has the full record.
+
+**Review and approval (2026-12-08):**
+- The independent `/phase-review 8` (fresh session) passed, with F1–F5 (one Medium, the rest Low). The targeted follow-up after the Button fix passed, with N1–N3 (all Low).
+- **Human decisions:**
+  - **F1:** the 2-worker local verification is the P8 gate. The default configuration is unchanged, and the default-worker instability is documented as unresolved.
+  - **F5:** the manual retest after the Button fix passed.
+  - **Deferred:** F4 and N3 (optional tests, P10), and E1, configurable Button width.
+  - **Approval:** Phase 8 formally approved.
+- **Lesson:** the human's manual review found the one product defect that a 1240-unit, 267-E2E suite missed, because the parity test compared two views with the same bug. Keep a human look at real output as part of every phase gate.
+
+**AI assistance:**
+- **Helped:** turning SPEC §11 tables into tests; the corpus × field matrix; the mutation script; the parity probe.
+- **Misled:** I first assumed the header could take another button. I also wrote several assertions with harness bugs, all caught on the first run.
+
+---
+
 ## 5. Practical learning outcomes (template per phase)
 ```
 ### Pn — <title> (<date>)

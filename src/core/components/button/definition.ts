@@ -3,6 +3,8 @@ import { TEXT_LIMITS } from '../../model/limits';
 import { TextStyleSchema, spacingPx } from '../../model/primitives';
 import { textStyleToCss } from '../../style/styleMapping';
 import { textStyleFields } from '../styleFields';
+import { escapeAttr, escapeText } from '../../export/escape';
+import { safeUrl } from '../../export/url';
 import type { ComponentDefinition } from '../types';
 
 export const ButtonPropsSchema = z.strictObject({
@@ -45,4 +47,12 @@ export const buttonDefinition: ComponentDefinition<'button', ButtonProps> = {
     ...textStyleFields,
   ],
   toStyle: (props) => textStyleToCss(props.style),
+  // A missing or unsafe link becomes a <span>: no link is emitted (SPEC §11.2, §11.5).
+  toHtml: ({ props }, { className }) => {
+    const label = escapeText(props.label);
+    const href = safeUrl(props.href, 'link');
+    if (href === null) return `<span class="${className}">${label}</span>`;
+    const newTab = props.openInNewTab ? ' target="_blank" rel="noopener noreferrer"' : '';
+    return `<a class="${className}" href="${escapeAttr(href)}"${newTab}>${label}</a>`;
+  },
 };

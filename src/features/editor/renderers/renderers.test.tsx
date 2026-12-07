@@ -51,6 +51,24 @@ describe('renderers (SPEC §4.2, non-interactive canvas content)', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('styles a button with BUTTON_BASE_CSS first, then its own declarations (P8-D3)', () => {
+    const Button = renderers.button;
+    const { rerender } = render(<Button node={node('button', { label: 'Buy' })} />);
+    const label = screen.getByText('Buy');
+    expect(label).toHaveStyle({ display: 'inline-block', textDecoration: 'none' });
+    expect(label.style.color).toBe('rgb(255, 255, 255)'); // the default white wins over inherit
+    const base = node('button').props.style;
+    rerender(
+      <Button
+        node={node('button', {
+          label: 'Buy',
+          style: { padding: base.padding, margin: base.margin },
+        })}
+      />,
+    );
+    expect(screen.getByText('Buy').style.color).toBe('inherit'); // no color of its own
+  });
+
   it('renders an image only for a safe URL (single safeUrl implementation, P5-D1)', () => {
     const ImageContent = renderers.image;
     const { rerender } = render(

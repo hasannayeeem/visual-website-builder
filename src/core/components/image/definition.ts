@@ -3,6 +3,8 @@ import { TEXT_LIMITS } from '../../model/limits';
 import { BoxStyleSchema, lengthSchema, spacingPx } from '../../model/primitives';
 import { boxStyleToCss, imageWidthToCss } from '../../style/styleMapping';
 import { boxStyleFields } from '../styleFields';
+import { escapeAttr } from '../../export/escape';
+import { safeUrl } from '../../export/url';
 import type { ComponentDefinition } from '../types';
 
 export const ImagePropsSchema = z.strictObject({
@@ -35,4 +37,12 @@ export const imageDefinition: ComponentDefinition<'image', ImageProps> = {
     ...boxStyleFields,
   ],
   toStyle: (props) => [...imageWidthToCss(props.width), ...boxStyleToCss(props.style)],
+  // No width attribute: the width is in the class rule and may be a percentage (P8-D4). An empty
+  // or unsafe src omits the image (SPEC §11.5).
+  toHtml: ({ props }, { className }) => {
+    const src = safeUrl(props.src, 'image');
+    if (src === null) return '';
+    const alt = props.decorative ? '' : escapeAttr(props.alt);
+    return `<img class="${className}" src="${escapeAttr(src)}" alt="${alt}" loading="lazy">`;
+  },
 };

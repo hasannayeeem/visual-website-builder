@@ -2,6 +2,7 @@
 
 import { memo, type ComponentType as ReactComponentType, type ReactNode } from 'react';
 import type { ComponentType } from '@/core/components/types';
+import { BUTTON_BASE_CSS } from '@/core/export/pageDefaults';
 import { safeUrl } from '@/core/export/url';
 import type { NodeOfType } from '@/core/model/schema';
 import { propsToStyle } from '@/core/style/propsToStyle';
@@ -63,9 +64,10 @@ const ImageRenderer = memo(function ImageRenderer({ node }: RendererProps<'image
 });
 
 const ButtonRenderer = memo(function ButtonRenderer({ node }: RendererProps<'button'>) {
-  // Visual only in edit mode: no href, so clicking selects instead of navigating.
+  // Visual only in edit mode: no href, so clicking selects instead of navigating. The shared base
+  // declarations come first, as in the export, so the Button's own color wins (P8-D3).
   return (
-    <span style={{ display: 'inline-block', ...toReactStyle(propsToStyle(node)) }}>
+    <span style={toReactStyle([...BUTTON_BASE_CSS, ...propsToStyle(node)])}>
       {node.props.label}
     </span>
   );

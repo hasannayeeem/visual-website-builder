@@ -132,7 +132,7 @@ describe('compact toolbar layout (P7 review refinement)', () => {
         .map((control) => control.getAttribute('aria-label') ?? control.textContent?.trim());
     expect(names(group('start'))).toEqual(['Undo', 'Redo', 'Duplicate', 'Delete']);
     expect(within(group('center')).getByRole('radiogroup', { name: 'Preview width' })).toBeTruthy();
-    expect(names(group('end'))).toEqual(['Import JSON', 'Export JSON', 'New page', 'Preview']);
+    expect(names(group('end'))).toEqual(['Import JSON', 'Export', 'New page', 'Preview']);
   });
 
   it('Undo, Redo, Duplicate and Delete are icon-only, with accessible names and tooltips', () => {
@@ -165,7 +165,7 @@ describe('compact toolbar layout (P7 review refinement)', () => {
     });
     expect(button('Preview')).toHaveClass('ant-btn-primary');
     expect(button('Preview')).toHaveTextContent('Preview');
-    for (const name of ['Import JSON', 'Export JSON', 'New page']) {
+    for (const name of ['Import JSON', 'Export', 'New page']) {
       expect(button(name)).not.toHaveClass('ant-btn-primary');
     }
   });

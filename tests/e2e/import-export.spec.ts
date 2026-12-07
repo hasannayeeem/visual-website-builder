@@ -7,7 +7,8 @@ test.describe('US-9 JSON import and export', () => {
     await seedStorage(page, JSON.stringify(SEEDED_DOCUMENT));
     await openEditor(page);
     const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export JSON' }).click();
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Export JSON' }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(/^seeded-page-\d{8}-\d{4}\.json$/);
     const content = JSON.parse(await readFile((await download.path())!, 'utf8'));

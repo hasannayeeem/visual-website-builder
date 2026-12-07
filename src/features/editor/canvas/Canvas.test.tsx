@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildDoc } from '@/core/model/__fixtures__/builders';
 import { serializeEnvelope } from '@/core/persistence/envelope';
 import { STORAGE_KEY } from '@/core/persistence/storage';
+import { FONT_STACKS } from '@/core/style/cssValues';
 import type { EditorStore } from '@/state/editorStore';
 import { useEditorStore } from '../EditorProvider';
 import { LibraryPanel } from '../LibraryPanel';
@@ -58,6 +59,17 @@ describe('Canvas and NodeFrame (R2)', () => {
     const canvas = screen.getByRole('region', { name: 'Canvas' });
     expect(within(canvas).getAllByTestId('canvas-node')).toHaveLength(4);
     expect(frame('h1')).toHaveAttribute('data-node-type', 'heading');
+  });
+
+  it('the frame sets the page defaults shared with the HTML export (P8-D2)', () => {
+    setup();
+    const canvas = screen.getByRole('region', { name: 'Canvas' });
+    // jsdom drops the quotes around multi-word family names; browsers keep them (checked in E2E).
+    expect(canvas.style.fontFamily).toBe(FONT_STACKS.system.replace(/"/g, ''));
+    expect(canvas.style.fontSize).toBe('14px');
+    expect(canvas.style.lineHeight).toBe('normal');
+    expect(canvas.style.color).toBe('rgba(0, 0, 0, 0.88)'); // #000000e0, as jsdom normalizes it
+    expect(canvas.style.backgroundColor).toBe('rgb(255, 255, 255)');
   });
 
   it('has no nested interactive elements', () => {

@@ -3,15 +3,18 @@
 import { Fragment, useLayoutEffect, useRef, type MouseEvent } from 'react';
 import type { Breakpoint } from '@/state/editorStore';
 import { baseStylesheet } from '@/core/export/baseStylesheet';
+import { PAGE_DEFAULTS } from '@/core/export/pageDefaults';
 import { RootGap } from '../../dnd/RootGap';
 import { frameWidth } from '../preview/breakpoints';
 import { useEditor, useEditorStore, useFocusRequest } from '../EditorProvider';
 import { contentBox, fitScale } from './fit';
 import { NodeFrame } from './NodeFrame';
 import { PreviewContent } from './PreviewContent';
+import { toReactStyle } from './styleAdapter';
 
 /** Shared with the P8 export (SPEC §10.3, P7-D3); computed once. */
 const BASE_CSS = baseStylesheet('.aiwb-canvas');
+const PAGE_STYLE = toReactStyle(PAGE_DEFAULTS);
 
 /**
  * Fits the frame to the work area (SPEC §10.2, P7-D9). The frame keeps its logical width and
@@ -107,7 +110,8 @@ export function Canvas({ onScaleChange }: { onScaleChange?: (scale: number) => v
         data-mode={preview ? 'preview' : 'edit'}
         onClick={onBackgroundClick}
         style={{
-          background: '#fff',
+          // The page's default text styles, shared with the HTML export's body (P8-D2).
+          ...PAGE_STYLE,
           width: frameWidth(breakpoint),
           transformOrigin: '0 0',
           padding: 0,

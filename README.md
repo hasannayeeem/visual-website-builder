@@ -2,7 +2,7 @@
 
 A browser-based visual editor for composing single-page websites, built with Next.js, TypeScript and a framework-independent core, and engineered phase by phase with a documented, human-reviewed AI-assisted workflow.
 
-> **Status: work in progress.** Phases P0–P7 of 11 are complete, reviewed and committed. Secure HTML export (P8), the inspector (P9), hardening (P10) and deployment (P11) are **not implemented yet**. See [Roadmap](#roadmap).
+> **Status: work in progress.** Phases P0–P8 of 11 are complete and reviewed. The inspector (P9), hardening (P10) and deployment (P11) are **not implemented yet**. See [Roadmap](#roadmap).
 
 ![Editor with a selected heading and its properties](docs/screenshots/editor.png)
 
@@ -22,7 +22,7 @@ A browser-based visual editor for composing single-page websites, built with Nex
 
 ## Features
 
-| Area | Implemented (P0–P7) |
+| Area | Implemented (P0–P8) |
 |---|---|
 | Components | Heading, Text, Image, Button and Section. Sections sit at the root; leaves sit inside Sections (no nesting), enforced by a single placement rule. |
 | Editing | Add by click or drag, select, edit, delete, duplicate, reorder, and move leaves between Sections. Move up/down buttons as a non-drag alternative. |
@@ -31,8 +31,9 @@ A browser-based visual editor for composing single-page websites, built with Nex
 | Drag and drop | Pointer and keyboard dragging (dnd-kit) with an insertion indicator, rejected-drop feedback and screen-reader announcements. |
 | Persistence | Autosave to `localStorage` with a visible status; restore through a validation pipeline; recovery when stored data is invalid, too new or unavailable (the original is never overwritten without consent); multi-tab conflict handling; JSON import/export; reset. |
 | Responsive preview | Desktop (1280 px), Tablet (768 px) and Mobile (375 px) frame widths; the frame is scaled down to fit the window, never up; a read-only preview mode without editor chrome. |
+| HTML export | "Export" → "Export HTML" downloads one standalone `.html` file: one embedded stylesheet, no scripts or event handlers, deterministic output, and styles shared with the canvas. Text and attributes are escaped for their context, and links and image sources must pass a URL allowlist (unsafe links become plain text; unsafe images are left out). Tested against a corpus of attack payloads in every user-controlled field. Remote images still load from their URLs. |
 
-**Planned, not implemented:** standalone HTML export with context-specific escaping and a URL allowlist (P8); a rule-based accessibility, SEO and design inspector (P9); performance measurement and a keyboard-only end-to-end journey (P10); deployment (P11). The project contains **no AI features**: "AI-assisted" describes how it was built. A future language-model provider is specified as an interface only, to run server-side.
+**Planned, not implemented:** a rule-based accessibility, SEO and design inspector (P9); performance measurement and a keyboard-only end-to-end journey (P10); deployment (P11). The project contains **no AI features**: "AI-assisted" describes how it was built. A future language-model provider is specified as an interface only, to run server-side.
 
 ## Screenshots
 
@@ -131,13 +132,13 @@ No environment variables, accounts or network services are needed. Everything ru
 
 ## Testing and quality
 
-Results of the last full `npm run verify` (2026-12-07, after Phase 7, the application title rename and the post-Phase 7 review follow-ups):
+Results of the last full verification (2026-12-08, Phase 8 after the Button fix; the approved P8 gate). It ran the `npm run verify` chain with 2 Playwright workers, because the default parallelism timed out intermittently on the development machine:
 
 | Check | Result |
 |---|---|
-| Unit and component tests | **965 passed** in 53 files (core 26, features 17, platform 6, state 4) |
-| End-to-end tests | **249 passed:** 83 tests × Chromium, Firefox and WebKit |
-| Coverage, overall | 98.37% lines · 91.48% branches · 97.27% statements |
+| Unit and component tests | **1240 passed** in 57 files (core 30, features 17, platform 6, state 4) |
+| End-to-end tests | **270 passed:** 90 tests × Chromium, Firefox and WebKit |
+| Coverage, overall | 98.42% lines · 91.54% branches · 97.31% statements |
 | Coverage thresholds (enforced) | `core/**` ≥ 90% lines and ≥ 85% branches; overall ≥ 75% lines |
 | Types, lint, formatting | 0 errors, 0 warnings, Prettier-clean |
 
@@ -192,13 +193,15 @@ Each round followed the same loop: reproduce, plan, approve, test first, fix, fu
 | Phase | Scope | Status |
 |---|---|---|
 | P0–P7 | Documentation, tooling, core model, history, persistence, editor UI, drag and drop, responsive preview | ✅ Done |
-| P8 | Secure standalone HTML export: escaping per context, URL allowlist, validated CSS, no scripts, attack-payload test corpus | ⬜ Not started |
+| P8 | Secure standalone HTML export: escaping per context, URL allowlist, validated CSS, no scripts, attack-payload test corpus | ✅ Done |
 | P9 | Rule-based inspector for accessibility, SEO and design issues; provider interface for a future server-side model | ⬜ Not started |
 | P10 | Hardening: performance measurement, keyboard-only journey, cross-browser and accessibility sweep | ⬜ Not started |
 | P11 | Deployment and demonstration | ⬜ Not started |
 
 ## Known limitations
-- **No HTML export or inspector yet** (P8, P9).
+- **No inspector yet** (P9).
+- **Button width is not configurable.** A Button is always as wide as its label (a deferred enhancement).
+- **Local E2E runs use 2 workers.** On the development machine (macOS 13, older browser builds) the default parallelism times out intermittently; the cause is unproven.
 - **Breakpoints are preview widths, not responsive styles.** Every property applies at all widths; layouts adapt through wrapping rows and fluid images. Per-breakpoint overrides are out of scope for the MVP.
 - **Controls inside the canvas shrink with it.** When the frame is scaled down, its selection handles and node toolbars are drawn smaller.
 - **Single document, stored in this browser only.** No accounts, sync or image upload; images are referenced by URL.

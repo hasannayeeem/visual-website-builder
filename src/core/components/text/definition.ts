@@ -3,6 +3,7 @@ import { TEXT_LIMITS } from '../../model/limits';
 import { TextStyleSchema, spacingPx } from '../../model/primitives';
 import { textStyleToCss } from '../../style/styleMapping';
 import { textStyleFields } from '../styleFields';
+import { escapeText } from '../../export/escape';
 import type { ComponentDefinition } from '../types';
 
 export const TextPropsSchema = z.strictObject({
@@ -31,4 +32,7 @@ export const textDefinition: ComponentDefinition<'text', TextProps> = {
     ...textStyleFields,
   ],
   toStyle: (props) => textStyleToCss(props.style),
+  // Newlines become <br> after escaping, as on the canvas (SPEC §11.2).
+  toHtml: ({ props }, { className }) =>
+    `<p class="${className}">${props.text.split('\n').map(escapeText).join('<br>')}</p>`,
 };

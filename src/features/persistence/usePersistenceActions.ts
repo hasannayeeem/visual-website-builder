@@ -2,6 +2,7 @@
 
 import { App } from 'antd';
 import { useEffect, useMemo, useRef } from 'react';
+import { serializeHtml } from '@/core/export/serializeHtml';
 import { exportFileName } from '@/core/persistence/envelope';
 import type { PersistenceError } from '@/core/persistence/errors';
 import { IMPORT_MAX_BYTES, loadDocumentFromText } from '@/core/persistence/pipeline';
@@ -150,6 +151,16 @@ export function usePersistenceActions() {
         if (!active) return;
         const { fileName, text } = active.exportJson();
         downloadTextFile(fileName, text, 'application/json');
+      },
+
+      /** Standalone HTML (FR-20, P8-D8): reads the current page; no history entry, no autosave. */
+      exportHtml: () => {
+        const document = store.getState().history.present;
+        downloadTextFile(
+          exportFileName(document.page.title, clock.now(), 'html'),
+          serializeHtml(document),
+          'text/html;charset=utf-8',
+        );
       },
 
       /** SPEC §9.7 order (P5-D2): read → validate → confirm → import. */

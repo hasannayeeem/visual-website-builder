@@ -27,7 +27,7 @@
 | P5 | Editor UI, properties, page settings, shortcuts | P3, P4 | ✅ Done (approved 2026-12-07; commit `c12de51`) |
 | P6 | Drag and drop | P5 | ✅ Done (approved 2026-12-07; commit `49c8851`) |
 | P7 | Responsive preview and preview mode | P5 | ✅ Done (approved 2026-12-07; commit `403b2dc`) |
-| P8 | Secure HTML export | P2 (core), P5 (UI trigger) | ⬜ Not started |
+| P8 | Secure HTML export | P2 (core), P5 (UI trigger) | ✅ Done (approved 2026-12-08; local gate: `verify` chain with 2 E2E workers) |
 | P9 | Inspector | P2, P5, P8 (`safeUrl`) | ⬜ Not started |
 | P10 | Hardening: E2E, a11y, performance, cross-browser | P5–P9 | ⬜ Not started |
 | P11 | Deployment and demonstration | P10 | ⬜ Not started |
@@ -1041,25 +1041,113 @@ Work approved by the human after the P7 closeout and before P8. It doesn't chang
 **Goal:** Deterministic, injection-safe standalone HTML.
 **Delivers:** FR-20, NFR-8. **SPEC:** §11.
 
+**Approved decisions (human, 2026-12-07):**
+- **P8-D1:** `toHtml(node, ctx: SerializeContext)`.
+- **P8-D2:** a shared `PAGE_DEFAULTS` constant for the canvas frame and the export's `body`.
+- **P8-D3:** a shared `BUTTON_BASE_CSS` constant.
+- **P8-D4:** `<img>` has no `width` attribute.
+- **P8-D5:** deterministic, pretty-printed output.
+- **P8-D6:** context-specific escaping, once per value.
+- **P8-D7:** a golden string plus repeat-equality tests; no snapshot files.
+- **P8-D8:** an `exportFileName` extension parameter, and the UI.
+- **Refinements:**
+  - Standalone means no application runtime, external JavaScript or external stylesheet. Remote images still need the network.
+  - Results are reported as neutralization of *the specified corpus*, not as a universal XSS guarantee.
+  - US-10 is partly fulfilled; its inspector clause is P9.
+- **Human decision during implementation (2026-12-07):** JSON and HTML export share one **"Export" menu** in the header instead of separate buttons. A separate "Export HTML" button broke the approved P7 single-row, centred header at 1440 and 1280 px (verify attempt 1).
+
 **Tasks** (test-first)
-- [ ] `escapeText`, `escapeAttr`; reuse the existing `safeUrl` from `src/core/export/url.ts` (built in P5, decision P5-D1; no second URL check).
-- [ ] Add `toHtml` to `ComponentDefinition` (decision D1) and implement it for each component definition; `serializeHtml` (head, base CSS, generated class names, one `<style>`).
-- [ ] Canvas/export parity test: the same `propsToStyle` declarations appear in both.
-- [ ] Payload corpus (SPEC §11.6), with string and jsdom DOM assertions over every user-controlled field.
-- [ ] Snapshot tests: the same document gives identical output.
-- [ ] UI: "Export HTML" button and download (platform).
-- [ ] E2E: US-10; axe on the exported HTML loaded as a page.
+- [x] `escapeText`, `escapeAttr`; reuse the existing `safeUrl` from `src/core/export/url.ts` (built in P5, decision P5-D1; no second URL check).
+- [x] Add `toHtml` to `ComponentDefinition` (decision D1) and implement it for each component definition; `serializeHtml` (head, base CSS, generated class names, one `<style>`).
+- [x] Canvas/export parity test: the same `propsToStyle` declarations appear in both.
+- [x] Payload corpus (SPEC §11.6), with string and jsdom DOM assertions over every user-controlled field.
+- [x] Snapshot tests: the same document gives identical output (P8-D7: a golden string and repeat equality).
+- [x] UI: "Export HTML" (in the "Export" menu) and download (platform).
+- [x] E2E: US-10; axe on the exported HTML loaded as a page.
 
 **Acceptance criteria**
 - 100% of the payload corpus is neutralized (NFR-8).
 - No `<script>`, no `on*` attributes, no `style=""` in output.
-- US-10 passes.
+- US-10 passes. The P8 part only: its inspector clause, "the inspector reports an unsafe URL", is P9.
 
 **Verification:** `npm run verify`
 
-**Evidence:** _not run_
+**Test-first record (red → green, 2026-12-07):**
 
-**Review checkpoint:** required, including a security review of the escaping and URL code.
+| Step | Red (before the implementation) | Green |
+|---|---|---|
+| `escape` | module missing | 8/8 |
+| `exportFileName` extension | 1 failed (`.json` instead of `.html`) | 26/26 |
+| `toHtml` per component | 26/26 failed (`toHtml is not a function`) | 27/27 (+1 guard test) |
+| `serializeHtml` structure, determinism, parity | module missing | 11/11, then the golden test (12/12) |
+| UI: button, frame defaults, Button base CSS | 5 failed | 48/48 in the 4 affected files |
+| "Export" menu (after the header decision) | 5 failed | 33/33 |
+
+- **Exceptions to test-first:** the security corpus and the E2E spec were written after the code they test. Their first failures were all test-harness bugs, fixed in the tests: the doctype tag check, the stylesheet slice, the download saved without an `.html` extension, an Undo precondition, and Firefox's request events. There were no product defects.
+- **Golden string:** reviewed by hand before it was pinned.
+
+**Evidence**
+| Check | Result |
+|---|---|
+| Security corpus (NFR-8) | 22 payloads × 9 user-controlled fields = **198 cases, all neutralized**. Plus 25 CSS-value cases (5 payloads × 5 style values, schema bypassed): every one is dropped by the serializers. Primary evidence is parsed-DOM assertions in jsdom: no `script`, no `on*`, only allowlisted tags and attributes, URL protocols in the allowlist, one `style`, no `style=`, no injected elements. These are supported by context-aware string checks and payload round-trips. This is the specified corpus only, not a universal XSS guarantee. |
+| Mutation check (disposable copy, never the tree) | Each mutation is caught by the security suite: `escapeText` not escaping `<` (42 failed), `escapeAttr` not escaping `"` (3), button `href` without `safeUrl` (22), image `src` without `safeUrl` (22), title not escaped (7), `lang` not escaped (8), color serializer accepting any string (10), Text not escaped (7). `escapeAttr` not escaping `'` survives the security suite, because every attribute is double-quoted and so it isn't exploitable; the `escape` unit tests catch it (2 failed). |
+| Real browsers (E2E `html-export.spec.ts`, 6 tests at the time; 7 after the Button regression test, see below) | 54/54 in repeated runs (3× per browser). Results: escaped text shown literally; no dialog; no `javascript:` link; `rel="noopener noreferrer"`; no requests besides the file itself; no axe serious or critical violations; computed styles and box sizes equal to the canvas preview at 1280 px. |
+| Unit and component | 1240/1240 in 57 files (+275); `core/export` 100% lines, 94.44% branches; overall 98.42% lines, 91.54% branches, 97.31% statements. Thresholds unchanged. |
+| Format, lint, typecheck, build | pass |
+| Dependencies, lockfile, configuration | unchanged against `4119c7f` (package.json, lockfile, Vitest, Playwright, ESLint, TypeScript) |
+| Full `npm run verify`, attempt 1 | **exit 1.** 15 `editor-layout` failures (header no longer centred or single-row) and 1 WebKit typing-burst undo failure. Fixed by the approved "Export" menu; layout assertions unchanged. |
+| Full `npm run verify`, attempt 2 | **exit 1.** E2E 264/267: two `html-export` tests timed out in Firefox after the download was saved, and the Firefox typing-burst undo test failed. |
+| Diagnosis | Not reproduced in isolation: Firefox export spec 60/60; a full E2E run 267/267. A traced stress run (5 failed / 262) showed Firefox **context teardown hangs** in unchanged specs and the WebKit undo failure. A Firefox-only A/B, 3 rounds each: with the new spec, 2 failures in 1 round (an axe `page.evaluate` timeout in an unchanged spec, and the undo test); without it, 0 failures. That round was also slower (4.0 min vs about 2.4). |
+| Full verification, attempt 3 (approved: 2 E2E workers, 2026-12-08) | **exit 0.** Command: `npm run format:check && npm run lint && npm run typecheck && npm run test:coverage && npm run build && PW_SKIP_BUILD=1 npm run e2e -- --workers=2`. This is the `verify` chain with a command-line worker override only; no configuration, timeout, retry, threshold or assertion changed. The competing `next dev` server was stopped first, with approval. Results: format, lint and typecheck pass; 1240/1240 unit and component tests in 57 files; 97.31% statements, 91.54% branches, 96.88% functions, 98.42% lines; build compiled; E2E 267/267 (89 per browser, 0 flaky, 0 retries). |
+| **Status before attempt 3** | **Full `verify` not passing.** Every failure seen is a timeout or timing failure in a heavy parallel run, mostly in unchanged tests. No P8 assertion has failed. The likely cause is load on this machine (macOS 13, frozen browser builds; risk R1), made worse by P8's extra tests and browser contexts. It is **not proven**. The remedies (fewer local workers or longer timeouts) change configuration or thresholds and need approval. **Resolution:** the human approved 2 workers for one run (attempt 3, passed). **Root cause still unproven:** the pass is consistent with load, but doesn't prove it. The default worker count may still fail intermittently on this machine. |
+| Manual browser review (human, 2026-12-08) | **Found a parity regression:** the Button kept its intrinsic width in the edit canvas but stretched to the full section width in the export. **Retest after the fix:** passed (human, 2026-12-08). |
+| Button parity regression: root cause | In edit mode the flex item of a Section is the NodeFrame wrapper `div`, and the inline-block Button sits inside it at its intrinsic size. In preview and in the export, the Button element itself is the flex item. A flex item is blockified, so `align-items: stretch` stretches it across the cross axis: full width in column Sections (1232 px instead of 137 px), full height in row Sections (113 px instead of 37 px). **Preview had the same defect**, so the existing parity test, which compares preview with export, matched two stretched buttons. |
+| Button parity regression: test first | New E2E test `HTML export: Button size and position match the canvas (regression)`. It covers linked and unlinked (empty and `javascript:`) buttons in column Sections aligned stretch / center / end, and in a stretching row Section with a taller sibling. It compares each button's own `offsetWidth` and `offsetHeight` in edit mode, preview and the export, plus its offsets within its Section between preview and export. **Red:** failed in all 3 browsers (widths 1232 vs 137/151; heights 113 vs 37). **Green:** 21/21 for the whole export spec after the fix. |
+| Button parity regression: fix | `BUTTON_BASE_CSS` (shared by the canvas renderer and the export, P8-D3) gains `width: fit-content; height: fit-content`, placed after `display: inline-block`. A non-`auto` cross size is never stretched; `center` and `end` still position the Button, and its own declarations still follow the base. The golden string's Button rule and the SPEC §11.2 Button row were updated to match; no assertion was weakened. |
+| Full verification, attempt 4 (after the fix, 2026-12-08) | **exit 0.** Same command as attempt 3 (2 E2E workers). Results: format, lint and typecheck pass; 1240/1240 unit and component tests in 57 files; 97.31% statements, 91.54% branches, 96.88% functions, 98.42% lines; build compiled; E2E **270/270** (90 per browser). Note: a `next dev` server that I hadn't started was running during this run. |
+
+**Deviations:**
+- the "Export" menu (approved)
+- one assertion list updated for the new menu (`Toolbar.test.tsx` end group, back to 4 buttons)
+- tests that clicked "Export JSON" now open the menu first, with the same assertions
+
+**Deferred enhancement (human decision, 2026-12-08; not in P8, not scheduled): E1, configurable Button width.**
+- **Today:** the Button has no width property in the schema, the properties panel or `propsToStyle`. It is always `fit-content` (the P8 fix above, which the human chose to keep).
+- **Wanted:**
+  - **Auto:** intrinsic width, the default and today's behaviour.
+  - **Full width:** 100%.
+  - **Custom:** a px or % width.
+- **Requirements:**
+  - The same size in the edit canvas, preview and the HTML export.
+  - A backward-compatible, *optional* schema field, so a missing value means Auto and existing documents stay valid. Adding it is a schema-change approval checkpoint (AGENTS.md §8).
+  - Serialized through the shared `cssValues` / `propsToStyle` path, placed after `BUTTON_BASE_CSS` so it overrides `width: fit-content`.
+  - Regression tests that compare the button's actual dimensions across all three views, like the P8 Button regression test.
+- **Known concern, NodeFrame percentages:**
+  - In edit mode the Button sits inside the NodeFrame wrapper and its selection `div`. In preview and the export it is a direct flex item of the Section.
+  - A **% width**, including Full width, therefore resolves against the wrapper's content box in edit mode, but against the Section's content box in preview and the export. Pixel widths are unaffected.
+  - The design must make these match before E1 ships. Options include giving the wrapper the Button's width rule, or a measured test-first change to how the frame is laid out.
+
+**Independent P8 review (`/phase-review 8`, fresh session, human-run, 2026-12-08).** Verdict **PASS**, no Critical or High findings. It verified the tree before the Button fix, using the 2-worker override: 1240/1240, 98.42% lines, E2E 267/267.
+
+| ID | Severity | Finding | Resolution (human, 2026-12-08) |
+|---|---|---|---|
+| F1 | Medium | Plain `npm run verify` (default E2E workers) has never passed for P8: it failed twice with intermittent timeouts. It passes with `--workers=2`. | **Accepted:** the 2-worker local verification is the P8 gate. The default Playwright configuration is unchanged. The instability at the default worker count is unresolved, with an unproven root cause (see Diagnosis above). |
+| F2 | Low | The P8 status used 🟡, which isn't in the status legend. | Fixed at closeout (✅ Done). |
+| F3 | Low | The P8 metrics row was empty, and the learning log said "not yet approved". | Fixed at closeout. |
+| F4 | Low | The CSS-injection tests cover 5 style keys. The E2E parity test has no Image. | **Deferred** (optional; P10 task). |
+| F5 | Low | The manual browser review hadn't been performed. | **Done:** the human's review found the Button regression, and the human retest after the fix passed. |
+
+**Targeted follow-up review (after the Button fix, 2026-12-08).** Verdict **PASS**, no Critical, High or Medium findings. It reused the attempt 4 evidence: since that run only PLAN changed, with the E1 entry.
+
+| ID | Severity | Finding | Resolution (human, 2026-12-08) |
+|---|---|---|---|
+| N1 | Low | The README roadmap still showed P8 as "Not started". | Fixed at closeout. |
+| N2 | Low | A PLAN evidence row said "6 tests" for the export spec, which now has 7. | Fixed at closeout. |
+| N3 | Low | The renderer unit test doesn't assert the new `width` and `height` `fit-content` declarations. They are covered by the golden string and the E2E size test. | **Deferred** (optional; P10 task). |
+
+**Final approval (human, 2026-12-08):** Phase 8 approved. This includes P8-D1 to D8, the "Export" menu, the Button `fit-content` fix, the 2-worker local gate (F1), and the deferral of F4, N3 and E1 (configurable Button width, above).
+
+**Review checkpoint:** done. Independent review PASS, targeted follow-up PASS, human approval 2026-12-08. The commit needs separate approval.
 
 ---
 
@@ -1103,6 +1191,9 @@ Work approved by the human after the P7 closeout and before P8. It doesn't chang
 - [ ] Deferred from the independent P7 review (see "Post-P7 changes"):
   - F4: unit coverage for the Duplicate/Delete toolbar handlers, the standalone-toolbar preview fallback and the missing-work-area branch
   - F5: a preview test asserting that a Button never navigates
+- [ ] Deferred from the P8 reviews (optional test enhancements; the human deferred them, 2026-12-08):
+  - F4: CSS-injection payloads for the remaining style keys (`lineHeight`, `fontWeight`, `textAlign`, image `width`, Section layout values), and an E2E canvas/export parity check with a local Image
+  - N3: the renderer unit test asserts the Button's `width` and `height` `fit-content` declarations
 - [ ] Deferred P6 test gaps (found by the phase-review skill validation runs, 2026-12-07; the human deferred them to P10):
   - **Tab during a keyboard drag:** a test that presses Tab while a node is picked up. Expected:
     - the drag ends and the document is unchanged
@@ -1183,7 +1274,7 @@ Fill this in at the end of each phase. Leave a cell empty rather than estimating
 | P5 | | | 2 plan rounds (P5-D1 to D4, then R1–R7) + 1 question (P5-D5), all before coding | 0 during implementation | Unit/component: test-authoring errors caught by runs, lint or typecheck (harness structure, timers under AntD, jsdom gaps, a wrong expected string, one bogus test rewritten). E2E/axe: 1 real a11y defect (contrast, 3 colour sources); 3 test-authoring issues (axe timing, Select locator, Firefox race) | Contrast fix + test fixes; 1 full `verify` re-run | AI wrote tests, implementation and E2E; human approved plan, decisions and refinements | Final self-review found 2 more (R3 stale draft after undo → redo; SPEC §8.5 panel move buttons), both fixed test-first. Manual review found 1 more: antd deprecation warnings (4 APIs), invisible to the pipeline; fixed, plus a test guard. Time not measured |
 | P6 | | | 2 plan revisions (P6-D1 to D6, then 7 refinements → D7, D8), approved before coding | 0 during implementation (awaiting review) | Red phase confirmed in the 3 test-first cycles. Found by runs: 1 type error (dnd-kit listener typing), 1 jsdom gap (`scrollIntoView`), 1 unit timeout under parallel coverage load, 3 persistence E2E × 3 browsers broken by dnd-kit's extra `role="status"` region (ambiguous test query, not a product defect). A SPEC re-check found the activation distance (5 → 6 px) and 3 stale SPEC §8 statements | Test helper scoped to the footer; 2 extra `verify` runs | AI wrote tests, implementation and E2E; human approved the plan, decisions and refinements | All 12 new E2E passed on Chromium on the first run. Time not measured |
 | P7 | | | 2 plan revisions (P7-D1 to D8; revision 2 after 5 review points) + 1 clarification (breakpoint kept on exit), all before coding | 2 manual review rounds: round 1, 4 layout defects reported (3 had one root cause: fixed AntD header height; 1 was the Next.js dev indicator); round 2, compact toolbar requested; round 3, auto-fit requested (reverses P7-D2's no-transform rule) | Red phase confirmed in all three test-first cycles. Missed by AI: the automated suite asserted controls via roles, never their on-screen geometry, so a clipped toolbar passed 165 E2E tests. Found during implementation: CSS forbids pseudo-elements inside `:where()` (design correction); `Segmented` a11y (fallback used); 3 E2E test-authoring issues (hidden AntD radio inputs, keyboard-drag listener timing, library source outside the work area) and 1 wrong overflow example (300 px padding still wrapped) | Review fixes: round 1 two style/config lines + 24 E2E geometry tests; round 2 compact toolbar (`HeaderBar`, icon-only actions, device icons, header-scoped AA contrast tokens) + 5 unit / 6 E2E tests; 6 full `verify` runs (2 failed: one real contrast defect, one load-induced flake from my concurrent server); round 3 auto-fit: 1 helper, 2 components changed, 11 unit / 54 E2E tests, 3 approved assertion changes | AI wrote tests, implementation and E2E; human approved the plan, decisions, clarification, three review rounds and the final result | Time not measured |
-| P8 | | | | | | | | |
+| P8 | | | 1 plan + refinements (P8-D1 to D8, approved before coding); 1 decision during implementation (the "Export" menu) | 0 during implementation; 1 manual review defect (Button stretched in export and preview), fixed test-first | Red phase recorded for every core and UI step (security corpus and E2E written after the code). Mutation: 9/9 detected (8 by the security suite, 1 by the escape unit tests). Test-authoring errors found by first runs: 5 (doctype check, stylesheet slice, download extension, Undo precondition, Firefox request events). Gate: 15 header-layout failures (led to the "Export" menu). Review: independent PASS (F1–F5, no Critical/High); follow-up PASS (N1–N3, Low) | "Export" menu; Button `fit-content` fix + golden line + SPEC §11.2 row; 4 full verification runs (2 failed at default workers: layout, then intermittent timeouts; 2 passed with 2 workers) plus diagnostic stress and A/B runs | AI wrote tests, implementation, E2E and diagnostics; human approved the plan, decisions, the menu, the 2-worker gate, and found the Button regression | Default-worker E2E instability unresolved (root cause unproven). Time not measured |
 | P9 | | | | | | | | |
 | P10 | | | | | | | | |
 | P11 | | | | | | | | |

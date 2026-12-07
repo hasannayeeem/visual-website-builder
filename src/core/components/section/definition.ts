@@ -55,4 +55,6 @@ export const sectionDefinition: ComponentDefinition<'section', SectionProps> = {
     ...boxStyleFields,
   ],
   toStyle: (props) => [...sectionLayoutToCss(props), ...boxStyleToCss(props.style)],
+  toHtml: (_node, { className, childrenHtml }) =>
+    `<section class="${className}">${childrenHtml}</section>`,
 };

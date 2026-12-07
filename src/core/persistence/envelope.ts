@@ -39,9 +39,16 @@ function slugify(title: string): string {
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
-/** `<slug>-<yyyyMMdd-HHmm>.json` with a UTC timestamp and filesystem-safe slug (M3). */
-export function exportFileName(title: string, nowMs: number): string {
+/**
+ * `<slug>-<yyyyMMdd-HHmm>.<ext>` with a UTC timestamp and filesystem-safe slug (M3). JSON export
+ * uses the default; HTML export passes `'html'` (P8-D8).
+ */
+export function exportFileName(
+  title: string,
+  nowMs: number,
+  extension: 'json' | 'html' = 'json',
+): string {
   const d = new Date(nowMs);
   const stamp = `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}`;
-  return `${slugify(title)}-${stamp}.json`;
+  return `${slugify(title)}-${stamp}.${extension}`;
 }

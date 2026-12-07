@@ -54,6 +54,15 @@ describe('exportFileName (UTC, filesystem-safe, M3)', () => {
     expect(exportFileName('My Landing Page', NOW)).toBe('my-landing-page-20261202-0905.json');
   });
 
+  it('uses the requested extension for HTML export (P8-D8); JSON stays the default', () => {
+    expect(exportFileName('My Landing Page', NOW, 'html')).toBe(
+      'my-landing-page-20261202-0905.html',
+    );
+    expect(exportFileName('My Landing Page', NOW, 'json')).toBe(
+      'my-landing-page-20261202-0905.json',
+    );
+  });
+
   it('is independent of the local time zone (UTC midnight boundary)', () => {
     expect(exportFileName('x', Date.UTC(2026, 0, 1, 0, 0))).toBe('x-20260101-0000.json');
     expect(exportFileName('x', Date.UTC(2025, 11, 31, 23, 59))).toBe('x-20251231-2359.json');

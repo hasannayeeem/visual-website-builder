@@ -133,7 +133,7 @@ describe('EditorDndProvider: drag lifecycle (P6-D4)', () => {
     for (const button of within(panelMoves).getAllByRole('button')) expect(button).toBeDisabled();
     expect(screen.getByRole('textbox', { name: /text/i })).toBeDisabled();
     // Read-only actions stay available.
-    expect(screen.getByRole('button', { name: 'Export JSON' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Export' })).toBeEnabled();
 
     press('Escape');
     for (const name of names) expect(screen.getByRole('button', { name })).toBeEnabled();

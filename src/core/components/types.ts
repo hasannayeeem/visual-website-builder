@@ -37,9 +37,13 @@ export type PropertyField =
   | (FieldBase & { readonly kind: 'color' | 'boolean' });
 
 /**
- * Framework-independent component definition (SPEC §4.1).
- * `toHtml` is added in P8 together with its implementation (decision D1).
+ * What the HTML serializer gives each definition (SPEC §4.1, approved P8-D1): the generated class
+ * name and, for a Section, its already serialized children. Definitions never see the class
+ * counter or the stylesheet.
  */
+export type SerializeContext = { readonly className: string; readonly childrenHtml: string };
+
+/** Framework-independent component definition (SPEC §4.1). */
 export interface ComponentDefinition<T extends ComponentType, P> {
   readonly type: T;
   readonly label: string;
@@ -48,4 +52,10 @@ export interface ComponentDefinition<T extends ComponentType, P> {
   createDefaultProps(): P;
   readonly fields: readonly PropertyField[];
   toStyle(props: P): CssDeclarations;
+  /**
+   * Standalone HTML for one node (SPEC §11.2). Every user value is escaped exactly once here, and
+   * every URL goes through `safeUrl` first. The node is typed structurally (type and props), which
+   * every `NodeOfType<T>` satisfies, so this module needs no import from the model schema.
+   */
+  toHtml(node: { readonly type: T; readonly props: P }, ctx: SerializeContext): string;
 }

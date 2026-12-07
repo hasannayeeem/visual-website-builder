@@ -206,6 +206,8 @@ interface ComponentDefinition<T extends ComponentType> {
 }
 export const registry: { [K in ComponentType]: ComponentDefinition<K> };
 ```
+`SerializeContext` (approved P8-D1) is `{ className: string; childrenHtml: string }`. `serializeHtml` assigns the generated class name and serializes a Section's children first, so a definition never sees the class counter or the stylesheet.
+
 **Phasing (approved 2026-12-02):** `toHtml` is not part of the interface before P8. It is added together with its implementation and security tests, rather than as a stub or optional member.
 
 `PropertyField` is pure metadata, for example:
@@ -537,6 +539,8 @@ The canvas renders inside a frame of the breakpoint's **logical width**, centred
 - **Footer indicator:** "Canvas N%" (whole percent, rounded down, so 100% always means unscaled), read-only, on the right of the footer and **outside** the save-status live region. Its end margin keeps it clear of the Next.js development indicator.
 - **Why a transform is safe here:** the earlier concern ("transforms distort dnd-kit pointer coordinates") applies to dnd-kit's own transform-based sorting, which this editor doesn't use. Targeting compares drop-zone `getBoundingClientRect()`s with pointer client coordinates (§8.3), and both already include the transform. An iframe and CSS `zoom` were rejected: the iframe needs cross-document drag and drop, and `zoom` re-lays out the page at scaled lengths, which can change wrapping.
 
+**Page defaults (approved P8-D2):** the frame sets the page's default text styles explicitly from `PAGE_DEFAULTS` (`core/export/pageDefaults.ts`) instead of inheriting them from the editor's Ant Design environment. The exported page applies the same constant to `body` (§11.2), so the canvas and the export share one source. The values equal what the canvas inherited before P8 (14 px, `line-height: normal`, `#000000e0`, white background), with the font from the `system` stack.
+
 **Details (approved P7-D1, P7-D2):**
 - The canvas region itself is the frame: exactly the breakpoint's logical width, **no inner padding** (frame width = page width) and **no clipping** (`overflow: visible`). The work area keeps its padding; it scrolls vertically, and horizontally only for genuine content overflow (P7-D9).
 - The breakpoint and mode are UI state in the store (§5): never recorded in history, never autosaved, not persisted. A reload starts on Desktop in edit mode.
@@ -607,12 +611,19 @@ The canvas renders inside a frame of the breakpoint's **logical width**, centred
 |---|---|
 | Heading | `<h{level}>` |
 | Text | `<p>`; newlines become `<br>` *after* escaping |
-| Image | `<img src alt width loading="lazy">`; decorative → `alt=""` |
-| Button | Valid `href` → `<a href>` styled as a button (with `target="_blank" rel="noopener noreferrer"` when `openInNewTab`). Missing or invalid `href` → `<span>` with the label; no link is emitted. |
+| Image | `<img src alt loading="lazy">`; decorative → `alt=""`. No `width` attribute: the width is in the class rule and may be a percentage (approved P8-D4). An unsafe or empty `src` → the image is omitted (the canvas shows a placeholder instead). |
+| Button | Its class rule starts with `BUTTON_BASE_CSS` (`display: inline-block; width: fit-content; height: fit-content; text-decoration: none; color: inherit`, shared with the canvas renderer, approved P8-D3; the `fit-content` sizes stop a stretching Section from stretching the Button, so it keeps its canvas size), followed by its own declarations. Valid `href` → `<a href>` styled as a button (with `target="_blank" rel="noopener noreferrer"` when `openInNewTab`). Missing or invalid `href` → `<span>` with the label; no link is emitted. |
 | Section | `<section>` |
 
 - Class names are **generated** (`c1`, `c2`, … in traversal order). They never come from user text or node IDs.
 - **No `<script>`**, no inline event handlers, no `style=""` attributes. All CSS goes into the single `<style>` block.
+- **Stylesheet order:** `baseStylesheet('body')` (§10.3), then a `body` rule from `PAGE_DEFAULTS` (approved P8-D2, the same constant the canvas frame uses), then one rule per node.
+- **Format (approved P8-D5):**
+  - deterministic and pretty-printed: one element per line, 2-space indentation, LF line endings
+  - text content is never re-indented
+  - `<title>` and the meta description are always emitted, even when empty
+  - an empty page gives an empty `<main></main>`
+- **Standalone:** the file needs no application runtime, no external JavaScript and no external stylesheet. Images keep the URL the author entered, so a page with remote images still needs the network to show them. Complete offline display is claimed only for pages without remote images.
 
 ### 11.3 CSS: validation per property
 `core/style/cssValues.ts` exports one serializer per value kind. Each **re-validates** its input and returns `string | null`. A `null` result drops the declaration, as defense in depth on top of the Zod schemas.

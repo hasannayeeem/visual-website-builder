@@ -2,6 +2,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildDoc } from '@/core/model/__fixtures__/builders';
+import { serializeHtml } from '@/core/export/serializeHtml';
 import { serializeEnvelope } from '@/core/persistence/envelope';
 import { BACKUP_KEY_PREFIX, STORAGE_KEY } from '@/core/persistence/storage';
 import type { EditorStore } from '@/state/editorStore';
@@ -45,6 +46,12 @@ const flush = () =>
   });
 const click = async (name: string | RegExp) => {
   fireEvent.click(screen.getByRole('button', { name }));
+  await flush();
+};
+/** Opens the "Export" menu and chooses a format (P8: JSON and HTML share one menu). */
+const exportAs = async (name: 'Export JSON' | 'Export HTML') => {
+  await click('Export');
+  fireEvent.click(screen.getByRole('menuitem', { name }));
   await flush();
 };
 /**
@@ -214,12 +221,29 @@ describe('JSON import and export (SPEC §9.7, P5-D2, R6)', () => {
 
   it('exports the current page as a JSON download', async () => {
     setup({ [STORAGE_KEY]: VALID });
-    await click('Export JSON');
+    await exportAs('Export JSON');
     expect(downloadTextFile).toHaveBeenCalledWith(
       expect.stringMatching(/^untitled-page-\d{8}-\d{4}\.json$/),
       expect.stringContaining('"schemaVersion": 1'),
       'application/json',
     );
+  });
+
+  it('exports the current page as a standalone HTML download, without editing or saving (P8-D8)', async () => {
+    const { storage } = setup({ [STORAGE_KEY]: VALID });
+    const before = store!.getState();
+    const stored = storage.entries.get(STORAGE_KEY);
+    await exportAs('Export HTML');
+    expect(downloadTextFile).toHaveBeenCalledTimes(1);
+    expect(downloadTextFile).toHaveBeenCalledWith(
+      expect.stringMatching(/^untitled-page-\d{8}-\d{4}\.html$/),
+      serializeHtml(before.history.present),
+      'text/html;charset=utf-8',
+    );
+    // No history entry, no document change and no autosave.
+    expect(store!.getState().history).toBe(before.history);
+    expect(store!.getState().persistence.status).toBe(before.persistence.status);
+    expect(storage.entries.get(STORAGE_KEY)).toBe(stored);
   });
 
   it('an invalid file shows its specific error without asking for confirmation', async () => {
