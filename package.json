@@ -17,9 +17,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "e2e": "playwright test --grep-invert @perf && PW_SKIP_BUILD=1 playwright test --grep @perf --workers=1",
+    "e2e": "playwright test --grep-invert @perf && PW_SKIP_BUILD=1 playwright test --grep @perf --workers=1 --retries=0",
     "e2e:functional": "playwright test --grep-invert @perf",
-    "e2e:perf": "playwright test --grep @perf --workers=1",
+    "e2e:perf": "playwright test --grep @perf --workers=1 --retries=0",
+    "bundle-size": "node scripts/bundle-size.mjs",
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:coverage && npm run build && PW_SKIP_BUILD=1 npm run e2e:functional && PW_SKIP_BUILD=1 npm run e2e:perf"
   },
   "dependencies": {

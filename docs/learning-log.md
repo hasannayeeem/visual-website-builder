@@ -57,6 +57,7 @@ Log (this file + PLAN) → Human review → next phase
 | ADR-010 | Preview-only breakpoints (no per-breakpoint props in MVP) | Accepted |
 | ADR-011 | Toolchain versions: latest *compatible*, pinned exactly, Node 24 LTS | Accepted (approved by human 2026-12-02) |
 | ADR-012 | Reusable, review-only `/phase-review` Claude Code skill | Accepted (approved by human 2026-12-07) |
+| ADR-013 | CI-only Playwright 1.65.2 override; lockfile stays on 1.57.0 | Accepted (approved by human 2026-12-11) |
 
 ---
 
@@ -176,6 +177,22 @@ Log (this file + PLAN) → Human review → next phase
   - **Inline vs fork (same phase, same repository state):** both gave the same verdict. The fork cost about a third more and picked the more accurate base commit. Each run found one valid issue the other missed, so a review is a useful sample, not an exhaustive audit.
   - **Independence comes from the session, not the skill:** the Phase 7 review was run by the human in a fresh Claude Code session (an agent handoff), not by the agent that built Phase 7.
 - **Approval (human, 2026-12-07):** architecture, inline V1, explicit approval before long verification gates, deferred hook, and the severity and verdict rules. Validation results are in the post-P7 learning-log entry.
+
+### ADR-013 — CI-only Playwright 1.65.2 override; lockfile stays on 1.57.0
+- **Context:** NFR-6 asks for the E2E suite on *current* browser versions, and P10-D6 moved that evidence to CI. ADR-011 pins Playwright 1.57.0 because it is the newest release with browser builds for the macOS 13 development machine. Upgrading the pin would stop local E2E, and so the local `npm run verify`, from running on that machine. The upgrade needs no code changes: 1.65.2 requires Node ≥ 20 (we use 24), and `@axe-core/playwright` accepts any `playwright-core` ≥ 1.0.
+- **Decision (Option B):**
+  - `package.json` and `package-lock.json` keep `@playwright/test` 1.57.0.
+  - Both CI jobs run `npm install --no-save @playwright/test@1.65.2` after `npm ci`, followed by `git diff --exit-code -- package.json package-lock.json`, which fails the job if anything was saved.
+  - CI then prints `npx playwright --version` and the browser builds (`playwright install --dry-run`).
+  - The version lives in a single place: `PLAYWRIGHT_CI_VERSION` in `.github/workflows/ci.yml`.
+- **Alternatives:**
+  - **(A) Upgrade the pin everywhere:** rejected, because local E2E would no longer run on macOS 13.
+  - **(C) Also run CI on 1.57.0:** rejected; it doubles CI time for little evidence.
+- **Consequences:**
+  - CI and local runs use different Playwright and browser versions, so a result can differ between them. Each evidence row records its own environment.
+  - The CI-installed tree isn't in the lockfile. It is reproducible only to the extent that `@playwright/test@1.65.2` pins exactly `playwright@1.65.2`.
+  - When the development OS is upgraded, the pin should move to the CI version and this override should be removed.
+- **Approval (human, 2026-12-11):** Option B, including documenting it in AGENTS.md and here.
 
 ---
 

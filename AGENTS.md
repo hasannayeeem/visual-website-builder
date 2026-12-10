@@ -36,6 +36,7 @@ This list is canonical. **Adding, removing or replacing any package requires hum
   - `typescript` stays on 6.0.x, because `typescript-eslint` (used by `eslint-config-next`) requires TypeScript < 6.1.
   - `eslint` stays on 9.x, because the React, import and jsx-a11y plugins in `eslint-config-next` declare support only up to ESLint 9.
   - `@playwright/test` is pinned to 1.57.0, the newest release with browser builds for macOS 13. Upgrade it when the development machine's OS is upgraded.
+  - **CI-only exception (ADR-013, approved 2026-12-11):** GitHub Actions installs exactly `@playwright/test@1.65.2` on top of the lockfile with `npm install --no-save`, so CI runs current browser builds. The next CI step fails if `package.json` or `package-lock.json` changed. Locally, and in the committed manifest and lockfile, 1.57.0 stays. Change the version only in `.github/workflows/ci.yml` (`PLAYWRIGHT_CI_VERSION`), and only with approval.
 - **Required peer dependencies** installed automatically by npm: `vite` (for `vitest` and `@vitejs/plugin-react`) and `@testing-library/dom` (for the Testing Library packages). They are not listed in `package.json` and must not be imported directly.
 - **Next.js 16 APIs** differ from older versions. Before using an unfamiliar Next.js API, read the matching guide in `node_modules/next/dist/docs/`. `next.config.ts` sets `agentRules: false` so that `next dev` never edits this file.
 
@@ -53,7 +54,8 @@ Created in P1. Use Node 24 (`nvm use`) before running them.
 | `npm run test:coverage` | Vitest with v8 coverage and enforced thresholds (NFR-7) |
 | `npm run e2e` | Playwright, all three browsers, against a production build (builds first): the functional stage, then the performance stage |
 | `npm run e2e:functional` | Every E2E test except `@perf`, parallel workers |
-| `npm run e2e:perf` | The `@perf` tests (NFR-1 – NFR-3), one worker; run after the functional stage, never in parallel with it |
+| `npm run e2e:perf` | The `@perf` tests (NFR-1 – NFR-3), one worker and zero retries; run after the functional stage, never in parallel with it |
+| `npm run bundle-size` | After a build: raw and gzip size of the JS and CSS that the editor page references (read-only) |
 | `npm run verify` | `format:check` → `lint` → `typecheck` → `test:coverage` → `build` → `e2e:functional` → `e2e:perf` (`PW_SKIP_BUILD=1` reuses the build) |
 
 Prettier formats code and config only. Markdown is excluded so that hand-written tables in the docs stay readable.
