@@ -63,6 +63,26 @@ describe('Toolbar', () => {
     expect(store!.getState().history.present.nodes.h1).toBeUndefined();
   });
 
+  it('Duplicate copies the selected node after itself and selects the copy (P7 review F4)', () => {
+    setup();
+    act(() => store!.getState().select('h1'));
+    fireEvent.click(button('Duplicate'));
+    const state = store!.getState();
+    const section = state.history.present.nodes.s1;
+    const children = section?.type === 'section' ? section.children : [];
+    expect(children).toHaveLength(2);
+    expect(children[0]).toBe('h1');
+    expect(state.selection.selectedId).toBe(children[1]);
+    expect(state.history.past).toHaveLength(1);
+  });
+
+  it('standalone, "Preview" switches the store to preview mode (P7 review F4)', () => {
+    setup(); // no onPreview prop: the toolbar's own fallback is used
+    fireEvent.click(button('Preview'));
+    expect(store!.getState().ui.mode).toBe('preview');
+    expect(store!.getState().history.past).toHaveLength(0); // not a document edit
+  });
+
   describe('Reset (FR-19, R6)', () => {
     /** Fake timers are active: advance them so the dialog opens/closes (findBy* would poll forever). */
     const flush = () =>

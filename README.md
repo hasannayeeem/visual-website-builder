@@ -2,7 +2,7 @@
 
 A browser-based visual editor for composing single-page websites, built with Next.js, TypeScript and a framework-independent core, and engineered phase by phase with a documented, human-reviewed AI-assisted workflow.
 
-> **Status: work in progress.** Phases P0–P9 of 11 are complete and reviewed. Hardening (P10) and deployment (P11) are **not implemented yet**. See [Roadmap](#roadmap).
+> **Status: work in progress.** Phases P0–P10 of 11 are complete and reviewed. Phase 10 (hardening) was accepted with documented limitations, including one unmet performance target (see [Known limitations](#known-limitations)). Deployment (P11) is not implemented yet. See [Roadmap](#roadmap).
 
 ![Editor with a selected heading and its properties](docs/screenshots/editor.png)
 
@@ -13,6 +13,7 @@ A browser-based visual editor for composing single-page websites, built with Nex
 - [Tech stack](#tech-stack)
 - [Getting started](#getting-started)
 - [Testing and quality](#testing-and-quality)
+- [Performance & Engineering Quality](#performance--engineering-quality)
 - [How it was built](#how-it-was-built)
 - [Case study: Phase 7 layout and auto-fit canvas](#case-study-phase-7-layout-and-auto-fit-canvas)
 - [Roadmap](#roadmap)
@@ -152,7 +153,30 @@ Results of the last full verification (2026-12-10, Phase 9 after the review reme
 - **Inspector:** positive, negative and boundary tests for every rule; contrast reference values computed independently; race tests for debounced, aborted, stale and failed runs; computed-style parity of the inspector's font assumptions in edit, preview and export across all three browsers; inspector runs never enter undo history.
 - **Regression tests:** every bug fix adds a regression test; for the Phase 7 fixes, each new test was confirmed to fail without its fix.
 
-**Not yet verified** (scheduled for P10, as defined in the [PRD](docs/PRD.md#4-non-functional-requirements)): performance targets (edit and undo latency, initial load), the full keyboard-only journey, and the "no network requests" assertion. Until measured, they are recorded as "not yet verified", not as passing.
+**Phase 10 measurements** (follow-up gate, 2026-12-11; local, macOS 13, pinned browser builds; details and every run, including the earlier ones, in [PLAN.md](PLAN.md#p10--hardening-e2e-accessibility-performance-cross-browser)):
+
+| Target (PRD) | Performance stage, 1 worker (p95) | Status |
+|---|---|---|
+| Edit latency p95 < 50 ms, 200 nodes | Approximation: Chromium 40 ms · Firefox 11 ms · WebKit 38 ms. Event Timing: Chromium **64 ms** · Firefox < 16 ms · WebKit unsupported | **Not satisfied in Chromium: accepted known limitation.** Event Timing exceeds the target for text edits; the cause is unknown; re-measured in P11. Met by both measures in Firefox; WebKit approximation only |
+| Undo/redo p95 < 50 ms, full history | Approximation (worst of undo and redo): Chromium 28 ms · Firefox 25 ms · WebKit 46 ms (44 ms on confirmation). Event Timing: Chromium 32 ms · Firefox 24 ms | Met in Chromium and Firefox by both measures; WebKit approximation only, thin margin |
+| Initial load LCP < 2.5 s | Chromium ≤ 392 ms · Firefox ≤ 529 ms | Met in Chromium and Firefox; **unverified in WebKit**, which does not report LCP |
+| axe: 0 serious or critical | Editor, every overlay, preview at 3 widths and exported HTML, in 3 browsers | Passed |
+| Keyboard-only journey | Add → edit → reorder → undo/redo → preview → export, in 3 browsers | Passed |
+| No network in core flows | 0 app-generated requests after load | Passed |
+
+Two latency measures are reported. The asserted one is a next-paint approximation: from the input event to the first frame after the change is in the DOM. It does not prove when pixels reach the screen. Event Timing (Chromium and Firefox) includes presentation; a target counts as met only when both are below it where Event Timing exists. The performance tests are tagged `@perf` and run in their own single-worker stage after the functional suite: `npm run e2e:perf` (part of `npm run e2e` and `npm run verify`).
+
+## Performance & Engineering Quality
+
+Highlights from Phase 10 (local measurements on pinned browser builds; the full case study, method and limitations are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md)):
+
+- **Found and removed unnecessary re-rendering.** Every property edit re-rendered all 19 field editors, because the panel and each field subscribed to the whole document. With granular subscriptions and structural value comparison, the median event-handler time per keystroke fell from **13.6 ms to 4.3 ms** (about 68% less), with invalid-draft behaviour unchanged.
+- **Protected by tests written first:** a render-scope test that failed before the fix, and 4 of 4 deliberate code mutations detected.
+- **Mandatory, isolated performance stage:** functional E2E runs first, then the latency and load benchmarks on one worker, with unchanged thresholds.
+- **Final verification (2026-12-11):** 1,437 unit tests and 354 E2E tests (Chromium, Firefox, WebKit) passed; 98.57% line and 91.65% branch coverage.
+- **Not everything is met.** Chromium text-edit latency is **64 ms** p95 by Event Timing against a 50 ms target (cause unknown, accepted as a limitation). WebKit cannot report Event Timing or LCP.
+
+Handler time is only part of the total interaction latency; the case study keeps the two apart.
 
 ## How it was built
 
@@ -197,7 +221,7 @@ Each round followed the same loop: reproduce, plan, approve, test first, fix, fu
 | P0–P7 | Documentation, tooling, core model, history, persistence, editor UI, drag and drop, responsive preview | ✅ Done |
 | P8 | Secure standalone HTML export: escaping per context, URL allowlist, validated CSS, no scripts, attack-payload test corpus | ✅ Done |
 | P9 | Rule-based inspector for accessibility, SEO, design and security issues; provider interface for a future server-side model | ✅ Done |
-| P10 | Hardening: performance measurement, keyboard-only journey, cross-browser and accessibility sweep | ⬜ Not started |
+| P10 | Hardening: performance measurement, keyboard-only journey, cross-browser and accessibility sweep | ✅ Done, with documented limitations (Chromium edit latency unmet) |
 | P11 | Deployment and demonstration | ⬜ Not started |
 
 ## Known limitations
@@ -207,7 +231,10 @@ Each round followed the same loop: reproduce, plan, approve, test first, fix, fu
 - **Breakpoints are preview widths, not responsive styles.** Every property applies at all widths; layouts adapt through wrapping rows and fluid images. Per-breakpoint overrides are out of scope for the MVP.
 - **Controls inside the canvas shrink with it.** When the frame is scaled down, its selection handles and node toolbars are drawn smaller.
 - **Single document, stored in this browser only.** No accounts, sync or image upload; images are referenced by URL.
-- **Performance targets are not measured yet** (P10).
+- **Chromium edit latency is not verified.** Chromium's Event Timing, which includes presentation, reads 56–64 ms at p95 for text edits in the test harness, even though their script work is about 3–5 ms; the delay is after the main thread and its cause is not established. Latency is measured in a separate single-worker stage, because parallel test workers on the 8 GB development machine pushed it above 50 ms.
+- **Some evidence is incomplete.** WebKit reports no LCP, so its initial-load target is unverified. Browsers are pinned older builds; current-version evidence is planned for CI (P11).
+- **An intermittent Firefox import-test failure was traced to test timing.** It was seen in gate runs, never in 190 targeted repeats. A click could land while the confirmation dialog's opening animation moved its button; this mechanism was reproduced on demand, and the tests now wait for the animation to end. The original failure had no trace, so the match is strong but not proven.
+- **The Export menu opens with Enter, but ArrowDown does not move into it.** Tab does. This is AntD dropdown behaviour.
 - Undo history is in memory and does not survive a reload (the document does).
 
 ## Documentation
@@ -218,6 +245,7 @@ Each round followed the same loop: reproduce, plan, approve, test first, fix, fu
 | [docs/SPEC.md](docs/SPEC.md) | Architecture and design specification |
 | [PLAN.md](PLAN.md) | Phases, approved decisions, evidence tables |
 | [docs/learning-log.md](docs/learning-log.md) | Architecture decision records, workflow, lessons per phase |
+| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Performance case study: method, the render-scope fix, results, limitations |
 | [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) | Rules for coding agents and contributors |
 
 ## License

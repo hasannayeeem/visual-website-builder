@@ -66,7 +66,7 @@ tests/
 ```
 Unit and component tests sit next to their source as `*.test.ts(x)`.
 
-**Implementation status (through P9).** Entries marked "planned" don't exist yet. The inspector's runner is `state/inspectorController.ts` (P9-D3), next to `persistenceController.ts`. Three paths were placed differently during implementation, with the same responsibilities and dependency rules: drag and drop lives in `features/dnd/` (not `features/editor/dnd/`), property-field controls live in `features/editor/properties/` (not `fields/`), and the preview controls (P7) live in `features/editor/preview/`. The perf harnesses are planned for P10.
+**Implementation status (through P10).** Entries marked "planned" don't exist yet. The inspector's runner is `state/inspectorController.ts` (P9-D3), next to `persistenceController.ts`. Three paths were placed differently during implementation, with the same responsibilities and dependency rules: drag and drop lives in `features/dnd/` (not `features/editor/dnd/`), property-field controls live in `features/editor/properties/` (not `fields/`), and the preview controls (P7) live in `features/editor/preview/`. The perf and a11y harnesses exist since P10 (`tests/e2e/perf.spec.ts`, `tests/e2e/a11y.spec.ts`). The seeded 200-node perf fixture is the one exception to "fixtures in `tests/e2e/`": it lives in `src/core/__fixtures__/perfDocument.ts` (approved P10 deviation), so a unit test can run it through the real load pipeline within the existing Vitest globs.
 
 ### 2.2 Dependency rules
 | Layer | May import | Must not import |
@@ -783,9 +783,9 @@ The preferred design, when approved:
 | Store | Vitest (node env) | `state/` actions: `applyEdit` + history semantics table (§6.2) row by row, selection repair | `src/state/**/*.test.ts` |
 | Component | Vitest (jsdom) + Testing Library + user-event + jest-dom | Field controls, properties panel generation, toolbar enable/disable, shortcut hook, recovery banners | `src/features/**/*.test.tsx` |
 | Security | Vitest (jsdom for DOM parse) | §11.6 payload corpus | `src/core/export/*.security.test.ts` |
-| E2E | Playwright: chromium, firefox, webkit; runs against `next build && next start` | One spec per user story US-1 … US-11, plus a keyboard-only journey | `tests/e2e/*.spec.ts` |
+| E2E | Playwright: chromium, firefox, webkit; runs against `next build && next start` | One spec per user story US-1 … US-11, plus a keyboard-only journey. Gate stage 1: `npm run e2e:functional` (every test except `@perf`, parallel workers) | `tests/e2e/*.spec.ts` |
 | Accessibility | `@axe-core/playwright` | Editor (edit and preview modes) and exported HTML loaded as a page | `tests/e2e/a11y.spec.ts` |
-| Performance | Playwright + Performance API, production build | NFR-1, NFR-2, NFR-3, using a seeded 200-node fixture | `tests/e2e/perf.spec.ts` |
+| Performance | Playwright + Performance API, production build | NFR-1, NFR-2, NFR-3, using a seeded 200-node fixture. Tagged `@perf`; gate stage 2: `npm run e2e:perf`, one worker, after the functional stage, so no other test competes for the CPU while latency is measured (approved P10 follow-up). Mandatory: `npm run e2e` and `npm run verify` run both stages | `tests/e2e/perf.spec.ts` |
 
 ### 14.2 Conventions
 - **Determinism:** inject `clock` and `ids` into core and store; use Vitest fake timers for coalescing and debounce; Playwright seeds localStorage through `page.addInitScript`.

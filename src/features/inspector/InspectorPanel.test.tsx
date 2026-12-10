@@ -188,7 +188,8 @@ describe('InspectorPanel', () => {
     await settle();
     const issue = within(panel()).getByRole('button', { name: /Image missing alt text/ });
     expect(issue).toHaveTextContent('Error');
-    expect(issue).toHaveTextContent('Image: (empty)');
+    // P10-D7: an Image with no src and no alt is named after its placeholder text.
+    expect(issue).toHaveTextContent('Image: no image set');
     expect(issue).toHaveAttribute('data-testid', 'inspector-issue');
   });
   it('page-level issues are listed but are not buttons (P9-D5)', async () => {

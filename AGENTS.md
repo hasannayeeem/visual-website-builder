@@ -51,8 +51,10 @@ Created in P1. Use Node 24 (`nvm use`) before running them.
 | `npm run format` / `npm run format:check` | Prettier write / check |
 | `npm run test` | Vitest (unit + component) |
 | `npm run test:coverage` | Vitest with v8 coverage and enforced thresholds (NFR-7) |
-| `npm run e2e` | Playwright, all three browsers, against a production build (builds first) |
-| `npm run verify` | `format:check` → `lint` → `typecheck` → `test:coverage` → `build` → `e2e` (`PW_SKIP_BUILD=1` reuses the build) |
+| `npm run e2e` | Playwright, all three browsers, against a production build (builds first): the functional stage, then the performance stage |
+| `npm run e2e:functional` | Every E2E test except `@perf`, parallel workers |
+| `npm run e2e:perf` | The `@perf` tests (NFR-1 – NFR-3), one worker; run after the functional stage, never in parallel with it |
+| `npm run verify` | `format:check` → `lint` → `typecheck` → `test:coverage` → `build` → `e2e:functional` → `e2e:perf` (`PW_SKIP_BUILD=1` reuses the build) |
 
 Prettier formats code and config only. Markdown is excluded so that hand-written tables in the docs stay readable.
 

@@ -86,9 +86,14 @@ export function PageSettingsForm() {
 
 /** Properties of the selected node, generated from its definition (FR-8, FR-9). */
 export function PropertiesPanel() {
-  const node = useEditor((s) =>
-    s.selection.selectedId ? getNode(s.history.present, s.selection.selectedId) : undefined,
+  // Only the selected node's id and type (primitives): the panel's structure depends on nothing
+  // else, so a property edit does not re-render it and every field (P10, NFR-1). Each field
+  // subscribes to its own value.
+  const selectedId = useEditor((s) => s.selection.selectedId);
+  const type = useEditor((s) =>
+    s.selection.selectedId ? getNode(s.history.present, s.selection.selectedId)?.type : undefined,
   );
+  const node = selectedId !== null && type !== undefined ? { id: selectedId, type } : undefined;
   // P6-D4: every property field is read-only while a drag is active.
   const dragging = useIsDragging();
 

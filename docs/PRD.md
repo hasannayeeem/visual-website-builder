@@ -141,8 +141,8 @@ These are the **single source of truth** for measurable targets. A target counts
 
 | ID | Area | Target | Verification method |
 |---|---|---|---|
-| **NFR-1** | Performance | Property-edit latency (input event → next paint) p95 < 50 ms on a 200-node document, production build | Playwright harness using `performance.mark/measure`, 30+ samples |
-| **NFR-2** | Performance | Undo/redo latency p95 < 50 ms with 200 nodes and a full 100-entry history, production build | Same harness |
+| **NFR-1** | Performance | Property-edit latency (input event → next paint) p95 < 50 ms on a 200-node document, production build | Playwright harness, 30+ samples (P10: 50 measured after 5 warm-ups). Revised in P10 (P10-D1, approved 2026-12-10): the asserted value is a next-paint approximation (event `timeStamp` → first animation frame with the DOM change → a MessageChannel task), which does not prove presentation; Event Timing `duration` (includes presentation; Chromium and Firefox) is reported alongside, and the target counts as met only when both are below it where Event Timing is supported (rule approved by the human, 2026-12-11). Unsupported measurements are reported as unsupported, never as passed. The target itself is unchanged. |
+| **NFR-2** | Performance | Undo/redo latency p95 < 50 ms with 200 nodes and a full 100-entry history, production build | Same harness and the same rule |
 | **NFR-3** | Performance | Editor initial load LCP < 2.5 s, production build served locally | Playwright + `PerformanceObserver` (`largest-contentful-paint`) |
 | **NFR-4** | Accessibility | 0 serious or critical axe violations in the editor (edit and preview mode) and in exported HTML | `@axe-core/playwright` |
 | **NFR-5** | Accessibility | The full journey (add → edit → reorder → undo → export) can be completed by keyboard only | Dedicated keyboard-only E2E test |

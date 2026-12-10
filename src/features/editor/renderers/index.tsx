@@ -1,11 +1,12 @@
 'use client';
 
-import { memo, type ComponentType as ReactComponentType, type ReactNode } from 'react';
+import { memo, useState, type ComponentType as ReactComponentType, type ReactNode } from 'react';
 import type { ComponentType } from '@/core/components/types';
 import { BUTTON_BASE_CSS } from '@/core/export/pageDefaults';
 import { safeUrl } from '@/core/export/url';
 import type { NodeOfType } from '@/core/model/schema';
 import { propsToStyle } from '@/core/style/propsToStyle';
+import { imageDescription } from '../canvas/nodeLabel';
 import { toReactStyle } from '../canvas/styleAdapter';
 
 /**
@@ -38,8 +39,18 @@ const ImageRenderer = memo(function ImageRenderer({ node }: RendererProps<'image
   const { alt, decorative } = node.props;
   const src = safeUrl(node.props.src, 'image');
   const style = toReactStyle(propsToStyle(node));
-  if (src === null) {
-    const description = alt.trim() || 'no image set';
+  // SPEC §13 E10 (P10-D9): a safe URL that fails to load shows the placeholder too. The failure
+  // is remembered per URL and forgotten when the URL changes (adjusting state during render), so
+  // a new or corrected URL is always tried. The <img> is keyed by its URL, so an error event
+  // from a previous URL comes from a removed element and cannot reach the new one.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [shownSrc, setShownSrc] = useState(src);
+  if (shownSrc !== src) {
+    setShownSrc(src);
+    setFailedSrc(null);
+  }
+  if (src === null || failedSrc === src) {
+    const description = imageDescription(node.props);
     return (
       <div
         role="img"
@@ -59,8 +70,16 @@ const ImageRenderer = memo(function ImageRenderer({ node }: RendererProps<'image
     );
   }
   // next/image needs known remote hosts; user-supplied URLs (validated by safeUrl) need a plain <img>.
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={decorative ? '' : alt} style={style} />;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      key={src}
+      src={src}
+      alt={decorative ? '' : alt}
+      style={style}
+      onError={() => setFailedSrc(src)}
+    />
+  );
 });
 
 const ButtonRenderer = memo(function ButtonRenderer({ node }: RendererProps<'button'>) {

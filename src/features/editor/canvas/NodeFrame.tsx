@@ -7,7 +7,7 @@ import {
   DeleteOutlined,
 } from '@ant-design/icons';
 import { Button, Space, Tooltip } from 'antd';
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { getNode } from '@/core/model/queries';
 import type { Node, NodeId } from '@/core/model/schema';
 import { registry } from '@/core/registry';
@@ -17,7 +17,7 @@ import { useDragState, useIsDragging } from '../../dnd/DragStateContext';
 import type { Indicator } from '../../dnd/indicator';
 import { useEditor, useEditorStore } from '../EditorProvider';
 import { renderers } from '../renderers';
-import { nodeLabel } from './nodeLabel';
+import { nodeLabel, selectTargetName } from './nodeLabel';
 import { useNodeActions } from '../useNodeActions';
 
 function NodeToolbar({ node, label }: { node: Node; label: string }) {
@@ -99,8 +99,18 @@ const zone = (key: string) => ({ [DROP_ZONE_ATTRIBUTE]: key });
 /**
  * Editor chrome around one node (SPEC §4.5, R2). The select target, the node toolbar and
  * (for sections) the body are siblings, so there are no nested interactive elements.
+ *
+ * Memoized (P10, NFR-1/NFR-2): a frame re-renders only when its own store selections change,
+ * not whenever the canvas re-renders. Without it, every edit re-rendered all frames and their
+ * drag handles, which made edits on a 200-node page miss the 50 ms target.
  */
-export function NodeFrame({ id, sectionIndex }: { id: NodeId; sectionIndex?: number }) {
+export const NodeFrame = memo(function NodeFrame({
+  id,
+  sectionIndex,
+}: {
+  id: NodeId;
+  sectionIndex?: number;
+}) {
   const node = useEditor((s) => getNode(s.history.present, id));
   const selected = useEditor((s) => s.selection.selectedId === id);
   const store = useEditorStore();
@@ -121,7 +131,7 @@ export function NodeFrame({ id, sectionIndex }: { id: NodeId; sectionIndex?: num
       role="button"
       tabIndex={0}
       aria-pressed={selected}
-      aria-label={label}
+      aria-label={selectTargetName(node, sectionIndex)}
       data-select-target
       onClick={select}
       onKeyDown={onKeyDown}
@@ -195,4 +205,4 @@ export function NodeFrame({ id, sectionIndex }: { id: NodeId; sectionIndex?: num
       {handleRow(selectTarget(<Renderer node={node} />))}
     </div>
   );
-}
+});

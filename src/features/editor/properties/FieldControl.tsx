@@ -1,6 +1,7 @@
 'use client';
 
 import { ColorPicker, Form, Input, InputNumber, Select, Space, Switch } from 'antd';
+import { memo } from 'react';
 import type { PropertyField } from '@/core/components/types';
 import { safeUrl } from '@/core/export/url';
 import type { Length } from '@/core/model/primitives';
@@ -18,8 +19,12 @@ const fieldId = (target: FieldTarget, key: string) =>
 const isLength = (value: unknown): value is Length =>
   typeof value === 'object' && value !== null && 'value' in value && 'unit' in value;
 
-/** Number + unit editor for one Length; units and ranges come from LENGTH_SPECS. */
-function LengthInput({
+/**
+ * Number + unit editor for one Length; units and ranges come from LENGTH_SPECS.
+ * Memoised (P10, NFR-1): its props are stable, so editing one side of a spacing field
+ * re-renders only that side's input, not all four.
+ */
+const LengthInput = memo(function LengthInput({
   target,
   path,
   spec,
@@ -67,7 +72,7 @@ function LengthInput({
       {error && <span className="ant-form-item-explain-error">{error}</span>}
     </Space.Compact>
   );
-}
+});
 
 const SIDES = ['top', 'right', 'bottom', 'left'] as const;
 

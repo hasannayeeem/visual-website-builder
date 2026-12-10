@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Current phase | **P9 — Inspector: completed and approved (human, 2026-12-10). Commit awaiting separate approval. P10 not started.** |
-| Last updated | 2026-12-10 |
+| Current phase | **P10 — Hardening: ✅ Done (accepted by the human 2026-12-11, with documented limitations; committed as "Complete Phase 10 hardening, performance optimization and verification", not pushed). P11 not started: awaiting approval.** |
+| Last updated | 2026-12-11 |
 | Requirements / design | [PRD](./docs/PRD.md) · [SPEC](./docs/SPEC.md) · rules in [AGENTS.md](./AGENTS.md) |
 
 **Rules for this plan:**
@@ -29,7 +29,7 @@
 | P7 | Responsive preview and preview mode | P5 | ✅ Done (approved 2026-12-07; commit `403b2dc`) |
 | P8 | Secure HTML export | P2 (core), P5 (UI trigger) | ✅ Done (approved 2026-12-08; local gate: `verify` chain with 2 E2E workers) |
 | P9 | Inspector | P2, P5, P8 (`safeUrl`) | ✅ Done (approved 2026-12-10; local gate: `verify` chain with 2 E2E workers) |
-| P10 | Hardening: E2E, a11y, performance, cross-browser | P5–P9 | ⬜ Not started |
+| P10 | Hardening: E2E, a11y, performance, cross-browser | P5–P9 | ✅ Done (accepted 2026-12-11, with documented limitations; Chromium NFR-1 unmet) |
 | P11 | Deployment and demonstration | P10 | ⬜ Not started |
 
 Status legend: ⬜ Not started · 🟨 In progress · 🟦 Awaiting review · ✅ Done
@@ -1265,56 +1265,268 @@ Work approved by the human after the P7 closeout and before P8. It doesn't chang
 **Goal:** Prove every NFR with evidence.
 **Delivers:** NFR-1 – NFR-12. **SPEC:** §13, §14.
 
-**Tasks**
-- [ ] Complete the E2E suite (US-1 … US-12) on chromium, firefox and webkit.
-- [ ] Keyboard-only journey test (NFR-5).
-- [ ] axe on the editor (edit and preview) and on the exported HTML (NFR-4).
-- [ ] Performance harness with a seeded 200-node fixture: property-edit and undo/redo p95 (30+ samples), LCP (NFR-1 – NFR-3).
-- [ ] No-network assertion during the core journey (NFR-11).
-- [ ] Edge-case sweep: every SPEC §13 row is covered by a unit, component or E2E test (record which).
-- [ ] Fix any findings. Lowering a threshold is **not** allowed without approval.
-- [ ] `README.md`: setup, scripts, architecture overview, links to docs.
-- [ ] Deferred from the independent P7 review (see "Post-P7 changes"):
-  - F4: unit coverage for the Duplicate/Delete toolbar handlers, the standalone-toolbar preview fallback and the missing-work-area branch
-  - F5: a preview test asserting that a Button never navigates
-- [ ] Deferred from the P8 reviews (optional test enhancements; the human deferred them, 2026-12-08):
-  - F4: CSS-injection payloads for the remaining style keys (`lineHeight`, `fontWeight`, `textAlign`, image `width`, Section layout values), and an E2E canvas/export parity check with a local Image
-  - N3: the renderer unit test asserts the Button's `width` and `height` `fit-content` declarations
-- [ ] Deferred P6 test gaps (found by the phase-review skill validation runs, 2026-12-07; the human deferred them to P10):
-  - **Tab during a keyboard drag:** a test that presses Tab while a node is picked up. Expected:
-    - the drag ends and the document is unchanged
-    - no history entry is added
-    - the drag-state UI (live region, disabled breakpoint selector and "Preview") returns to idle
-    - focus behaves as dnd-kit's keyboard sensor documents
+**Approved decisions (human, 2026-12-10: plan revision 2, D1–D11 including D9 Option A):**
+- **P10-D1, latency measurement (NFR-1/2).**
+  - Instrumented in the test only (`addInitScript`); no production code.
+  - Start: a capture-phase listener on the triggering event (`input` for edits, `keydown` for the undo/redo shortcuts).
+  - End: the expected DOM change is verified, then `requestAnimationFrame` + `MessageChannel`. This is a **next-paint approximation**, not proof that pixels were presented.
+  - A missing DOM change fails the test.
+  - Chromium Event Timing (`PerformanceEventTiming.duration`) is reported alongside for comparison. In other browsers it is reported only where the runtime supports it. Unavailable or incomplete samples are reported as such.
+- **P10-D2, sampling.**
+  - 200-node seeded fixture (20 Sections × 9 leaves), schema-validated by a unit test.
+  - NFR-1: 5 warm-up + 50 measured edits, alternating two fields.
+  - NFR-2: fill 110 edits with move down/up; then 5 + 50 undos and 5 + 50 redos. The measured undos start at depth 95.
+  - The 100-step depth is verified **after** the measured series, on the same page.
+  - Statistics (p50, nearest-rank p95, max, n) are reported both with and without warm-up. p95 < 50 ms is asserted on the measured samples. Thresholds are unchanged.
+- **P10-D3, execution.**
+  - `perf.spec.ts` runs with its real assertions in the 2-worker gate.
+  - The evidence comes from one isolated run: `PW_SKIP_BUILD=1 npx playwright test tests/e2e/perf.spec.ts tests/e2e/a11y.spec.ts --workers=1`.
+  - A confirmation run happens only after a failure or a result within 10% of a threshold, with the reason given.
+  - A parallel-run threshold failure is investigated and reported, never excluded.
+- **P10-D4, LCP (NFR-3).**
+  - 10 cold loads per scenario (empty storage and the 200-node document).
+  - Support is checked at runtime. Unsupported means **unverified** for that browser, never passed.
+  - Every sample must be < 2.5 s; p75 is reported separately.
+- **P10-D5, no-network (NFR-11).**
+  - Controlled fixture without external resources; requests are observed only (no routing, blocking or suppression).
+  - Requests are classified as app-generated or user-configured (exactly a document Image `src`). Assertion: 0 app-generated requests after load and 0 to other origins.
+  - A separate test with an `https://example.invalid/…` Image checks that it is the only outside request and that the export still contains that `src`.
+- **P10-D6:** NFR-6 is **partially verified** locally (pinned browser builds). Current-version evidence comes from P11 Linux CI; Q4 moves to P11. No Playwright upgrade.
+- **P10-D7:** one shared Image description helper is used by the canvas placeholder text and the select-target name, so the accessible name always contains the visible text (WCAG 2.5.3).
+- **P10-D8, investigation budgets.**
+  - Firefox import flake: 90 targeted repeats first. If it does not reproduce, ask before extending to 270.
+  - Default workers: one 4-worker and one 2-worker run on the same build. Any further run needs a stated reason and approval, up to 6 in total.
+  - No stability claims from passing streaks, and no root-cause claims from correlation alone.
+- **P10-D9 (Option A):** SPEC §13 E10 is an existing defect. The canvas `ImageRenderer` falls back to the placeholder (with the alt text) when a safe URL fails to load. Test-first; it recovers when `src` changes, and stale error events cannot affect the new image. HTML export unchanged.
+- **P10-D10:** `a11y-smoke.spec.ts` is kept unchanged; the full NFR-4 matrix goes in `a11y.spec.ts`.
+- **P10-D11:** the shared axe helper goes in `tests/e2e/fixtures.ts` and is used only by new specs.
+- **Unchanged throughout:** the 2-worker gate, configuration, dependencies, schemas, HTML export output, thresholds and assertions. E1 stays deferred.
 
-    If the behaviour differs from SPEC, report it before changing code.
-  - **Drop at a middle index of a non-empty Section:** a test that moves a leaf into a Section with at least two children, between them, by keyboard and by pointer. Expected:
-    - the leaf lands at exactly that index
-    - the siblings keep their order
-    - one history entry is added
-    - undo restores the original order
+**Tasks** (status at implementation closeout, 2026-12-10; awaiting human review)
+- [x] Complete the E2E suite (US-1 … US-12) on chromium, firefox and webkit. 118 tests per browser, 354 in total (was 97 and 291).
+- [x] Keyboard-only journey test (NFR-5): `tests/e2e/keyboard-journey.spec.ts`.
+- [x] axe on the editor (edit and preview) and on the exported HTML (NFR-4): `tests/e2e/a11y.spec.ts`.
+- [x] Performance harness with a seeded 200-node fixture (NFR-1 – NFR-3): `tests/e2e/perf.spec.ts` and `src/core/__fixtures__/perfDocument.ts`.
+- [x] No-network assertion during the core journey (NFR-11): `tests/e2e/no-network.spec.ts`.
+- [x] Edge-case sweep: SPEC §13 traceability (below). Gaps closed by `tests/e2e/edge-cases.spec.ts` (E9 on the canvas, E10).
+- [x] Fix any findings (red/green table below). No threshold was lowered.
+- [x] `README.md` updated.
+- [x] Deferred P7 F4/F5, P8 F4/N3 and the P6 gaps are covered; `EditorLayout.tsx:66` is awaiting your disposition.
+
+**Findings and fixes** (red, then green; every fix test-first)
+| # | Finding | Red evidence | Fix | Green / mutation check |
+|---|---|---|---|---|
+| F1 | NFR-1/2 **failed** on the baseline in all browsers. Isolated edit p95: Chromium 52.9 ms, Firefox 85 ms, WebKit 71 ms. Cause: `Canvas` and `EditorDndProvider` subscribed to `present`, and `NodeFrame` was not memoised, so every edit re-rendered all 200 frames and drag handles (Chromium CPU profile: AntD Button, Tooltip and cssinjs). | `renderScope.test.tsx`: 2 of 3 failed (every handle re-rendered) | `NodeFrame` is wrapped in `memo`; `EditorDndProvider` reads `present` only while a drag preview exists. Approved by the human. | 3/3 pass. Removing the memo fails 2; an always-on subscription fails 2. |
+| F2 | axe `label-content-name-mismatch` (serious, WCAG 2.5.3): Image select target named "Image: (empty)", but the visible text is "Image: no image set". It also fails for long alt text, and for **headings longer than 40 characters** (new in P10). | `a11y.spec` failed (h2, i1, i2); `nodeLabel.test` 7 failed | `imageDescription` (shared with the placeholder) and `selectTargetName` (full visible text) in `nodeLabel.ts`, used by `NodeFrame` (D7) | Unit tests and a11y.spec pass in all 3 browsers |
+| F3 | SPEC §13 E10: a safe but broken image URL showed the browser's broken-image icon | `renderers.test` 1 failed; `edge-cases` E10 failed | `ImageRenderer` falls back to the placeholder on `error`. The failure is remembered per URL and reset when `src` changes, and `<img key={src}>` stops stale events (D9-A). Export unchanged. | 3 tests pass. Removing the reset fails "recovers"; removing the key fails "late error". |
+| F4 | axe `label-title-only` (serious) on the Desktop/Tablet/Mobile radios while their tooltip is open: AntD adds `aria-describedby`, and an icon-only label then counts as no label | `a11y.spec` preview test failed (Chromium) | `aria-label` on each `Radio.Button` (`BreakpointSelector.tsx`) | a11y.spec passes in all 3 browsers |
+| F5 | Test race in the new keyboard journey, Firefox (gate run 1): the next arrow key was pressed before rc-menu's deferred focus move landed, so the menu wrapped and exported JSON instead of HTML | Gate run 1 failed | Test only: each key waits for focus before the next | Passed 15/15 (5 repeats × 3 browsers) and in gate run 2. This is evidence for the fix, not a stability claim. |
+
+Test-only adjustments forced by F2: `InspectorPanel.test.tsx` now expects "Image: no image set" (was "Image: (empty)"), and `no-network.spec` uses `getByRole('textbox', { name: 'Alt text' })` because "no alt text" now appears in other names. The tests added for P7 F4/F5, P8 F4a and N3 passed on their first run: they add coverage and did not expose defects.
+
+**Approved-gate attempts** (gate unchanged: `npm run format:check && npm run lint && npm run typecheck && npm run test:coverage && npm run build && PW_SKIP_BUILD=1 npm run e2e -- --workers=2`)
+| Run | Result | Details |
+|---|---|---|
+| T0 baseline (`c2843d2`) | ✅ EXIT 0 | 1367 unit tests; E2E 291/291 in 3.6 min |
+| P10 gate 1 | ❌ EXIT 1 (467 s) | 1433/1433 unit tests; coverage met; E2E 352 passed, 2 failed: Firefox perf NFR-1 p95 51 ms (threshold < 50), and F5 (keyboard-journey race, then fixed) |
+| P10 gate 2 (rerun, human decision) | ❌ EXIT 1 (575 s) | E2E 350 passed, 4 failed: perf under load (Chromium undo p95 54.5 ms and redo 59.2 ms; Firefox edit p95 50 ms; WebKit undo p95 87 ms), and the **Firefox import flake reproduced** (`import-export.spec.ts:19`: the dialog stays open with "Import" focused, the same symptom as P8/P9) |
+
+**Isolated evidence run** (D3): `PW_SKIP_BUILD=1 npx playwright test tests/e2e/perf.spec.ts tests/e2e/a11y.spec.ts --workers=1`. Result: ✅ 39/39, EXIT 0, 280 s. No Chromium confirmation run was needed: the result was not within 10% of the threshold.
+
+**Performance detail** (isolated run; p95 by nearest rank; 50 measured samples after 5 warm-ups; values in ms)
+| Browser | Edit p95 (incl. warm-up) | Undo p95 | Redo p95 | Event Timing (edit / undo / redo p95; entries ≥ 16 ms) | LCP max: empty / 200 nodes (p75) |
+|---|---|---|---|---|---|
+| Chromium 143 | 24.0 (27.6) | 31.5 | 31.8 | **56** (49/50) / 32 / 32 | 280 / 392 (272 / 388) |
+| Firefox 144 | 23 (34) | 25 | 32 | 24 (50/50) / 24 / 32 | 315 / 491 (293 / 483) |
+| WebKit 2140 | 40 (40) | 38 | 46 | unsupported | **LCP unsupported**: FCP max 15 / 38, `loadEventEnd` max 102 / 147 |
+
+- **Method limits (D1):** the approximation ends at rAF + MessageChannel after the DOM change is verified. It does not prove presentation.
+- **Chromium Event Timing caveat:** Event Timing includes presentation. For edits it reads about 16–32 ms above the approximation, and its p95 is **56 ms > 50 ms**. Undo/redo Event Timing is within the threshold.
+- **History depth:** the 100-entry cap was verified after the measured series in every run.
+- **Load sensitivity:** under the 2-worker gate, p95 rose to 44.8–87 ms. The results vary from run to run.
+
+**NFR evidence** (2026-12-10; base `c2843d2` plus the uncommitted P10 changes; macOS 13, 8 cores, 8 GB, Node 24, Playwright 1.57.0 with pinned browsers; production build)
+| NFR | Measured value | Status | Date / environment |
+|---|---|---|---|
+| NFR-1 | Isolated edit p95: Chromium 24.0 / Firefox 23 / WebKit 40 ms. Gate runs: Firefox 51 and 50 ms ❌. Chromium Event Timing p95 56 ms. | **partially verified**: passes on the isolated run; fails under gate load; Event Timing caveat | 2026-12-10, local, as above |
+| NFR-2 | Isolated undo/redo p95: Chromium 31.5/31.8, Firefox 25/32, WebKit 38/46 ms; depth 100 verified. Gate run 2: Chromium 54.5/59.2 ❌, WebKit undo 87 ❌. | **partially verified**: passes on the isolated run; fails under gate load | same |
+| NFR-3 | LCP max: Chromium 280/392 ms, Firefox 315/491 ms (10 cold loads per scenario). WebKit has no LCP. | **partially verified**: WebKit unverified | same |
+| NFR-4 | 0 serious/critical axe violations on the full matrix (edit, selection per type, Inspector, overlays, banners, preview ×3, exported HTML) in 3 browsers. F2 and F4 fixed. | **passed** (automated scope; manual review pending) | same |
+| NFR-5 | Keyboard-only journey (add → edit → keyboard drag and move → undo/redo → preview → export HTML/JSON) passes in 3 browsers. AntD Export menu: ArrowDown does not enter the open menu (Tab does). | **passed**, with the Export-menu deviation awaiting disposition | same |
+| NFR-6 | Gate run 1: 352/354; gate run 2: 350/354. Failures: perf under load and the Firefox import flake. Pinned browsers only. | **failed** locally; current-version evidence is P11 CI (D6) | same |
+| NFR-7 | 97.21% statements, 91.58% branches, 97.40% functions, 98.56% lines. `core` thresholds enforced and met. | **passed** | same |
+| NFR-8 | Security suite passes, including the P8 F4a style and layout payloads | **passed** | same |
+| NFR-9 | §9.3 pipeline failure-path unit tests and persistence E2E pass. The banners are also axe-clean. | **passed** | same |
+| NFR-10 | ESLint boundary rule (0 errors); exhaustive `Record<ComponentType, …>` | **passed** | same |
+| NFR-11 | `no-network.spec`: 0 app-generated requests after load and 0 to other origins in 3 browsers. A user image URL is the only outside request, and the export keeps it. 0 `NEXT_PUBLIC_` uses in code or `.next/static`; `noClientSecrets` test passes. | **passed** | same |
+| NFR-12 | `format:check`, `lint` (0 warnings) and `typecheck` pass | **passed** | same |
+
+**Investigations (D8)**
+- **T2, Firefox import flake:**
+  - Stage 1: 90/90 passed (`--repeat-each=90 --workers=2`).
+  - Human decision: stop at 90.
+  - It then **reproduced once in P10 gate run 2**, with the identical symptom. No trace was captured.
+  - **Unresolved**: root cause unknown, no code change.
+- **T3, default workers** (same build):
+  - 4 workers: 291/291 in 203 s, swap 5.0 → 6.1 GB (total swap grew 6 → 7 GB).
+  - 2 workers: 291/291 in 226 s, peak swap 6.0 GB.
+  - The instability was **not observed**, so no expansion was run. The memory figures are only consistent with resource pressure, not proof.
+
+**SPEC §13 traceability:**
+- **By ID in test names:** E1–E4, E6, E9 (unit), E17, E18, E21.
+- **By topic:**
+  - E5: placement, pipeline, `drag-drop.spec`
+  - E7: `EditorDndProvider.test`
+  - E8: `useEditorShortcuts.test`
+  - E11: `rules.test`, `PropertiesPanel.test`, `html-export.spec`
+  - E12: pipeline and invariant tests
+  - E13: `startup.test`, `persistence.spec`
+  - E14: `startup`, `storage` and `persistenceController` tests
+  - E15: `storage`, `localStorageAdapter`, `PersistenceBanners`
+  - E16: `persistence.spec`, `PersistenceBanners`
+  - E19: `useEditorShortcuts` `isComposing`
+  - E20: `serializeHtml.test` `<title></title>`
+  - E22: `EditorProvider.test` "loads after mount"
+- **Added in P10:** E9 on the canvas and E10 (`edge-cases.spec`, `renderers.test`).
+
+**US traceability:**
+- US-1 … US-12 keep their existing specs.
+- New: the keyboard journey covers US-1/2/3/5/6/7/9/10 by keyboard; `drag-drop-gaps.spec` covers the P6 gaps.
+- **Tab during a keyboard drag:** the drag ends, the document is unchanged, no history entry is added, and the UI returns to idle. This matches SPEC.
+
+**Deviations from the approved plan**
+1. Production changes beyond D7/D9:
+   - F1 (approved separately)
+   - `selectTargetName` for long headings (F2)
+   - the `BreakpointSelector` `aria-label` (F4)
+2. The fixture is in `src/core/__fixtures__/`, not `tests/e2e/`, so the Vitest include globs needed no change.
+3. The P6 gaps are in a new `drag-drop-gaps.spec.ts`, not in `drag-drop.spec.ts`.
+4. The perf tests set per-test timeouts of 120/180 s for their sample counts. These are not stability workarounds.
+5. The P8 F4b canvas/export parity check with a local Image is covered by `a11y.spec`'s routed-PNG export test (the URL is kept). There is no separate pixel-parity spec.
+
+**Risk reassessment (T11, `npm view`, read-only):**
+- **R2 unchanged:** `eslint-plugin-react` 7.37.5, `eslint-plugin-import` 2.32.0 and `eslint-plugin-jsx-a11y` 6.10.2 still cap at ESLint 9 (latest ESLint 10.16.0).
+- **R4 unchanged:** `typescript-eslint` 8.75.0 requires TypeScript < 6.1 (latest 7.0.2).
+- **R1 unchanged:** latest Playwright is 1.65.2; the pin to 1.57.0 stays.
+- No installs.
+
+**Awaiting human disposition before P10 can be marked Done**
+1. NFR-1/2 fail under the 2-worker gate load in both P10 gate runs, so the approved gate is red on this machine with perf included.
+2. The Chromium Event Timing edit p95 is 56 ms (> 50).
+3. NFR-3 WebKit is unverified (no LCP).
+4. NFR-6 failed locally, and the browsers are pinned.
+5. The Firefox import flake is unresolved (it reproduced in gate run 2).
+6. Default-worker instability was not observed (2 runs).
+7. The AntD Export menu's ArrowDown behaviour deviates from the APG menu-button pattern.
+8. `EditorLayout.tsx:66` is unreachable defensive code and is left uncovered.
+
+The tables above are the historical record of the first P10 implementation (2026-12-10) and are kept unchanged. The follow-up below supersedes their status where it says so.
+
+### P10 follow-up (2026-12-11), after the independent review
+**Human dispositions (2026-12-11), on review findings R1–R11:**
+- **R1/R3 approved in principle:** split the gate into a functional E2E stage and a mandatory, isolated single-worker performance stage. Thresholds are unchanged and no perf test is skipped. Investigate the Chromium Event Timing result. NFR-1 is **not** declared met on the D1 approximation alone.
+- **R2:** bounded investigation of the Firefox import flake, with a minimal evidence-based fix.
+- **Accepted as documented limitations:** WebKit has no LCP (NFR-3 stays unverified there, never "passed"); the Export menu's ArrowDown deviation (the keyboard journey completes with Tab and Enter/Space); `EditorLayout.tsx:66` uncovered.
+- **Approved:** the F2 long-heading change and the F4 breakpoint-radio `aria-label`.
+- **Optional follow-ups, no action:** R9, R10, R11.
+- **Docs (R4, R5, R7, R8):** targeted corrections approved.
+
+**Gate change (approved in principle; exact form for review).**
+- `perf.spec.ts` is tagged `@perf` (one `describe`; nothing else in the spec changed).
+- New scripts: `e2e:functional` = `playwright test --grep-invert @perf`; `e2e:perf` = `playwright test --grep @perf --workers=1`.
+- `npm run e2e` runs both stages in order, and `npm run verify` ends with `e2e:functional` → `e2e:perf`.
+- The local gate is now `npm run format:check && npm run lint && npm run typecheck && npm run test:coverage && npm run build && PW_SKIP_BUILD=1 npm run e2e:functional -- --workers=2 && PW_SKIP_BUILD=1 npm run e2e:perf`.
+- Coverage: 342 functional + 12 perf = 354, the same set as before (`--list` checked), so every test is in exactly one stage.
+- **Rationale:** the latency assertions measure the app, not the test runner. In parallel runs, the other workers competing for 8 cores and 8 GB pushed p95 to 50–87 ms (gate runs 1 and 2), while isolated runs passed. Running perf alone, after the functional suite, keeps the assertions mandatory and unchanged.
+- **Open for P11:** `playwright.config.ts` sets `retries: 2` on CI. A perf failure that passes on retry is reported as flaky with exit 0, so P11 needs a decision on perf retries in CI.
+
+**Findings and fixes (follow-up; test-first)**
+| # | Finding | Red evidence | Fix | Green / mutation check |
+|---|---|---|---|---|
+| F6 | Chromium Event Timing (diagnostic, scratch harness, 200 nodes) showed ~14 ms of synchronous **processing** per keystroke, even on a 2-node page (p50 13.6 / p95 17.4 ms). A React commit trace showed every edit re-rendered the **whole Properties panel**: all 19 field editors with their AntD controls. The cause: `PropertiesPanel` selected the whole node, and each `useFieldEditor` subscribed to the whole document. | New `properties/renderScope.test.tsx`: 4/4 failed (every field re-rendered) | `PropertiesPanel` selects only the node's id and type. `useFieldEditor` subscribes to its own value, compared structurally (`deepEqual`, the snapshot cached per field), and to the whole document only while a draft exists, so R3 draft discarding is unchanged. `LengthInput` is memoised. No lint suppression. | 4/4 pass; the R3 draft tests are unchanged and pass. Mutations: always subscribing to the document fails 4; no structural cache fails 3; the panel selecting the whole node fails 3; un-memoised `LengthInput` fails 1. Diagnostic after the fix: processing p50 4.3 / p95 5.8 ms. |
+| F7 | Firefox import flake (R2). AntD dialogs open in phases: for ~45 ms ("prepare"/"start") the dialog is invisible but **static at its final position**. Then the zoom animation scales it from ~0.2. Playwright's stability and hit checks can pass in the static phase. If the zoom starts before the click arrives, the click lands on `.ant-modal-wrap` and the dialog stays open. | Frame-by-frame geometry in Firefox (button at x 1070/w 74 for 4 frames, then x 982/w 15 when the zoom starts). Clicking the measured point just after the zoom starts: **5/5 dialogs stayed open**. Not reproduced by 100 stress repeats (190 targeted repeats in total). | Test only: `openedDialog()` in `fixtures.ts` waits until the `role="dialog"` element no longer has its `ant-zoom*` motion classes, which is a state, not a sleep. Used for the import confirmation and for the same pattern in `persistence.spec.ts:72` (preventive; never observed failing). No product change: a user cannot click an invisible button within that ~50 ms. | Both specs pass in 3 browsers (21/21) and in the gate. Root cause: the **mechanism is reproduced, not observed in the original failing run**. There was no trace of that run, and its snapshot showed "Import" focused, whereas the reproduction focused the dialog wrapper. A lost click that lands on a non-focusable part of the dialog would give the recorded focus; that is consistent with the record but unproven. |
+
+**Chromium Event Timing investigation (R3)**, diagnostics in the scratchpad; no repository code beyond F6:
+- **Before F6** (diagnostic harness, 200 nodes, continuous Text typing, medians): Event Timing ≈ 0.1 ms input delay + 13.6 ms handler processing + 9.5 ms presentation delay (duration p50 24 ms). *Corrected 2026-12-11: previously stated as "≈ 3 ms input delay + 14 ms processing".*
+- **After F6, padding edits** (`perf.spec.ts`, Chromium, 25 padding edits per run): no Event Timing entry ≥ 16 ms in **3 of 4** runs with the fix (the gate perf stage and both A/B runs: 0/25 each). The exception was a standalone Chromium rerun right after the gate, with 5+ GB of swap in use: **21/25 entries ≥ 16 ms, p50 24 / p95 56 / max 64 ms** (approximation p95 36.2 ms). The same run's text edits: 23/25 entries, Event Timing p95 64 ms; overall edit approximation p95 40.2 ms. *Corrected 2026-12-11: previously stated as "4 of 4 harness runs".*
+- **Text edits stay at p95 56–64 ms** in the harness, in both arms of an A/B on the same build and machine state (pre-fix 56–64, with fix 64).
+- **Breakdown of text edits:** processing p50 3.3 / p95 4.9 ms, **presentation delay p50 55 / p95 69 ms**.
+- **No Long Animation Frame (≥ 50 ms) overlaps any slow text edit,** so the main thread is idle during the delay.
+- **Only when alternating:** the delay appears only when text edits alternate with padding edits, which change the heading's height and shift the 200 nodes below it. Typing text alone with the same focus+End steps gives p50 16 / p95 24 ms.
+- **Environment floor:** a control `<input>` with no app handlers shows 16–32 ms of presentation delay in this headless Chromium.
+- **Conclusion:** the remaining excess is after the main thread (compositor, raster or presentation in headless Chromium, on a machine using 5.1–5.3 of 6 GB swap). **The root cause is not established.** Going further needs GPU/raster tracing; it was stopped at this bound as instructed. No architectural change was made.
+
+**A/B, Chromium NFR-1** (`perf.spec.ts`, property-edit test only, 2 runs per arm, same machine state):
+| Arm | Edit approx p95 (runs 1, 2) | Event Timing p95 (runs 1, 2) | Padding Event Timing (entries ≥ 16 ms) |
+|---|---|---|---|
+| Pre-fix (HEAD versions of the 3 files) | 47.7, 22.2 ms | 72, 56 ms | 8/25 and 25/25, p95 72 and 48 ms |
+| F6 fix | 40.7, 40.6 ms | 64, 64 ms | 0/25, 0/25 |
+
+The approximation has a large run-to-run variance on this machine (22–48 ms for the same code). This is not a stability claim either way.
+
+**Gate run, follow-up** (2026-12-11, base `c2843d2` plus the uncommitted P10 changes and this follow-up; macOS 13, 8 cores, 8 GB, swap 5+ GB used; Node 24; Playwright 1.57.0 with pinned browsers): the gate command above, run once.
+| Stage | Result |
+|---|---|
+| `format:check`, `lint`, `typecheck` | ✅ pass |
+| `test:coverage` | ✅ 69 files, 1437/1437; statements 97.23%, branches 91.65%, functions 97.42%, lines 98.57%; thresholds met |
+| `build` | ✅ |
+| `e2e:functional --workers=2` | ✅ **342/342** in 5.9 min (Chromium, Firefox, WebKit; includes the a11y, keyboard-journey, no-network, edge-case and security-related specs) |
+| `e2e:perf` (1 worker) | ✅ **12/12** in 2.0 min |
+| Whole chain | ✅ **EXIT 0**, 535 s |
+
+**Performance detail, follow-up gate perf stage** (p95, nearest rank, 50 measured after 5 warm-ups; ms)
+| Browser | Edit approx (text / padding) | Edit Event Timing | Undo / redo approx | Undo / redo Event Timing | LCP max: empty / 200 nodes |
+|---|---|---|---|---|---|
+| Chromium 143 | **40.0** (40.1 / 30.7) | **64** (text 25/25 entries, p95 64; padding 0/25 ≥ 16) | 14.9 / 27.8 | 32 / 32 | 280 / 392 |
+| Firefox 144 | **11** (10 / 12) | < 16 (1/50 entries ≥ 16, at 16) | 21 / 25 | 16 / 24 (17 and 18 of 50 entries) | 326 / 529 |
+| WebKit | **38** | unsupported | 46 / 46; confirmation run (D3, within 10%): **44 / 44** | unsupported | **LCP unsupported**; FCP max 14 / 15, `loadEventEnd` max 95 / 106 |
+
+**Updated NFR status (follow-up; supersedes the rows above where different)**
+| NFR | Status | Basis |
+|---|---|---|
+| NFR-1 | **not met in Chromium by Event Timing** (p95 64 ms, above the 50 ms target); met by both methods in Firefox; WebKit approximation only (38 ms; Event Timing unsupported). **Accepted known limitation (human, 2026-12-11); not satisfied.** | Follow-up gate perf stage and A/B. Under the approved PRD rule (both measures must pass where Event Timing is supported), NFR-1 is **not verified** overall. Root cause of the Chromium presentation delay unknown; re-measure in P11. |
+| NFR-2 | **met** by both methods in Chromium and Firefox; WebKit approximation only (46/46 in the gate stage, 44/44 on confirmation, thin margin) | Follow-up gate perf stage, then a confirmation run |
+| NFR-3 | Chromium and Firefox **met** (max 392 and 529 ms); WebKit **unverified** (accepted limitation) | Follow-up gate perf stage |
+| NFR-4 | **passed** (automated scope) | `a11y.spec` in the functional stage, 3 browsers |
+| NFR-5 | **passed**, with the accepted Export-menu ArrowDown deviation | `keyboard-journey.spec`, 3 browsers |
+| NFR-6 | **passed locally on pinned browsers** in 1 run (354/354 across the two stages); current-version evidence is P11 CI (D6). One passing run is not a stability claim. | Follow-up gate |
+| NFR-7 | **passed** (98.57% lines, 91.65% branches) | Follow-up gate |
+| NFR-8 | **passed** | Security suite in `test:coverage` |
+| NFR-9 | **passed** | Unit failure paths; persistence E2E |
+| NFR-10 | **passed** | Lint, 0 errors |
+| NFR-11 | **passed** | `no-network.spec`, 3 browsers |
+| NFR-12 | **passed** | Format, lint, typecheck |
+
+**Human decisions on the follow-up (2026-12-11, round 2)**
+1. **Chromium NFR-1 is an accepted known limitation. It is not a successful verification.**
+   - The target is unchanged (p95 < 50 ms).
+   - Chromium's Event Timing result (p95 64 ms for text edits) **exceeds** it, and NFR-1 is **not classified as satisfied**.
+   - The approximation (40 ms) and Event Timing (64 ms) remain separate measurements.
+   - The remaining presentation delay has an **unknown** root cause.
+   - GPU/raster tracing is deferred as optional future work.
+   - Performance is re-measured in P11 on the CI or deployment environment.
+2. **Measurement rule approved:** the PRD NFR-1/NFR-2 clarification stands. Both the approximation and Event Timing must meet the threshold wherever Event Timing is supported. Thresholds are unchanged. Unsupported measurements (WebKit Event Timing and LCP) are reported as unsupported, never as passed.
+3. **AGENTS.md:** the §4 commands-table update is approved, limited to documenting the approved verification scripts (checked: the diff touches only the `e2e` and `verify` rows and adds the `e2e:functional` and `e2e:perf` rows).
+4. **CI performance policy for P11** is recorded in the P11 tasks. Not implemented in P10.
+5. **F7 is accepted** as an evidence-supported test synchronization improvement. The original failure's exact root cause stays uncertain: its mechanism was reproduced, not the original failure itself, and the flake is not claimed to be permanently eliminated.
 
 **Acceptance criteria:** Every NFR row in the evidence table has a recorded measured value and status.
 
-**Verification:** `npm run verify`; `npx playwright test tests/e2e/perf.spec.ts tests/e2e/a11y.spec.ts`
+**Verification:** `npm run verify` (functional stage, then the `@perf` stage). Local gate: the command under "Gate change" above.
 
-**Evidence**
-| NFR | Measured value | Status | Date / environment |
-|---|---|---|---|
-| NFR-1 | — | not yet verified | |
-| NFR-2 | — | not yet verified | |
-| NFR-3 | — | not yet verified | |
-| NFR-4 | — | not yet verified | |
-| NFR-5 | — | not yet verified | |
-| NFR-6 | — | not yet verified | |
-| NFR-7 | — | not yet verified | |
-| NFR-8 | — | not yet verified | |
-| NFR-9 | — | not yet verified | |
-| NFR-10 | — | not yet verified | |
-| NFR-11 | — | not yet verified | |
-| NFR-12 | — | not yet verified | |
+**Manual browser review (human, 2026-12-11):** completed by the human. No individual check results or per-browser details were provided, so none are recorded as passed here; the proposed checklist from the review preparation is not evidence on its own. *Per-check results can be added if the human supplies them.*
 
-**Review checkpoint:** required.
+**Final acceptance (human, 2026-12-11):** Phase 10 is accepted as complete, including the approved deviations and these documented limitations:
+- **Chromium NFR-1 stays unmet** against the original 50 ms target: Event Timing p95 64 ms for text edits. It is an accepted known limitation, not a verification, and its root cause is unknown.
+- WebKit Event Timing and LCP are unsupported, so WebKit NFR-1/2 are checked by the approximation only and NFR-3 is unverified there.
+- All measurements are local, on pinned browsers.
+- The Export-menu ArrowDown deviation.
+- `EditorLayout.tsx:66` is uncovered.
+- The F7 root-cause uncertainty.
+
+P11 keeps the performance re-measurement and the zero-retry, single-worker CI performance policy. Final deliverables include `README.md` (the Phase 10 measurements, the Performance & Engineering Quality section and the limitations) and `docs/PERFORMANCE.md` (the performance case study). The final gate evidence is the 2026-12-11 follow-up run (exit 0); later changes were documentation only, so it was not re-run.
+
+**Review checkpoint:** done. Independent review BLOCKED (R1–R2 High), follow-up work, two documentation-correction rounds, manual browser review completed, human acceptance 2026-12-11. Commit approved by the human: "Complete Phase 10 hardening, performance optimization and verification" (not pushed).
 
 ---
 
@@ -1328,7 +1540,12 @@ Work approved by the human after the P7 closeout and before P8. It doesn't chang
   - create the repository, push and protect `main` (approval)
   - GitHub Actions CI running `format:check`, `lint`, `typecheck`, `test:coverage`, `build`, and E2E on 3 browsers, with Playwright reports as artifacts
 - [ ] Vercel deployment from GitHub (approval). Confirm the deployed app makes no network calls beyond its own assets.
-- [ ] Re-run the NFR-1 – NFR-4 measurements against the deployed URL and record them.
+- [ ] Re-run the NFR-1 – NFR-4 measurements against the deployed URL, and in CI, and record them. Chromium NFR-1 is an accepted known limitation from P10 (Event Timing p95 64 ms, root cause unknown): re-measure it, and report it as not satisfied unless both measures pass.
+- [ ] **CI performance policy (human decision, 2026-12-11):**
+  - Functional E2E (`e2e:functional`) may keep the planned retry policy.
+  - Performance tests (`e2e:perf`) run in isolation with **one worker and zero retries** (for example `--retries=0`, overriding `retries: 2` on CI), so a performance failure stays visible and is never reported as flaky-but-passing.
+  - Both stages are mandatory CI steps.
+- [ ] Optional future work (deferred from P10): GPU/raster tracing of the Chromium text-edit presentation delay.
 - [ ] `docs/learning-report.md`, which summarises:
   - architecture outcomes
   - the AI workflow
@@ -1362,7 +1579,7 @@ Fill this in at the end of each phase. Leave a cell empty rather than estimating
 | P7 | | | 2 plan revisions (P7-D1 to D8; revision 2 after 5 review points) + 1 clarification (breakpoint kept on exit), all before coding | 2 manual review rounds: round 1, 4 layout defects reported (3 had one root cause: fixed AntD header height; 1 was the Next.js dev indicator); round 2, compact toolbar requested; round 3, auto-fit requested (reverses P7-D2's no-transform rule) | Red phase confirmed in all three test-first cycles. Missed by AI: the automated suite asserted controls via roles, never their on-screen geometry, so a clipped toolbar passed 165 E2E tests. Found during implementation: CSS forbids pseudo-elements inside `:where()` (design correction); `Segmented` a11y (fallback used); 3 E2E test-authoring issues (hidden AntD radio inputs, keyboard-drag listener timing, library source outside the work area) and 1 wrong overflow example (300 px padding still wrapped) | Review fixes: round 1 two style/config lines + 24 E2E geometry tests; round 2 compact toolbar (`HeaderBar`, icon-only actions, device icons, header-scoped AA contrast tokens) + 5 unit / 6 E2E tests; 6 full `verify` runs (2 failed: one real contrast defect, one load-induced flake from my concurrent server); round 3 auto-fit: 1 helper, 2 components changed, 11 unit / 54 E2E tests, 3 approved assertion changes | AI wrote tests, implementation and E2E; human approved the plan, decisions, clarification, three review rounds and the final result | Time not measured |
 | P8 | | | 1 plan + refinements (P8-D1 to D8, approved before coding); 1 decision during implementation (the "Export" menu) | 0 during implementation; 1 manual review defect (Button stretched in export and preview), fixed test-first | Red phase recorded for every core and UI step (security corpus and E2E written after the code). Mutation: 9/9 detected (8 by the security suite, 1 by the escape unit tests). Test-authoring errors found by first runs: 5 (doctype check, stylesheet slice, download extension, Undo precondition, Firefox request events). Gate: 15 header-layout failures (led to the "Export" menu). Review: independent PASS (F1–F5, no Critical/High); follow-up PASS (N1–N3, Low) | "Export" menu; Button `fit-content` fix + golden line + SPEC §11.2 row; 4 full verification runs (2 failed at default workers: layout, then intermittent timeouts; 2 passed with 2 workers) plus diagnostic stress and A/B runs | AI wrote tests, implementation, E2E and diagnostics; human approved the plan, decisions, the menu, the 2-worker gate, and found the Button regression | Default-worker E2E instability unresolved (root cause unproven). Time not measured |
 | P9 | | | 1 plan + 1 refinement round (D1–D8, then D2′, D3′, D3″, D7′, D8′), all before coding; 1 requirement during implementation (failed manual Run) | 1 decision during implementation: the heading-size scope amendment (WebKit `h1`) | Red phase recorded for every core, state and UI step (exceptions listed). Found by tests: 1 cross-browser rendering mismatch (WebKit `h1`, by the new parity test); 1 real a11y defect (tab contrast, by axe); 1 pre-existing a11y finding (Image select target, recorded). Mutation: 7 controller/store mutants detected after removing redundant guards. Test-authoring errors: 2 fixtures, 3 harness issues. Gate attempt 1: 1 pre-existing Firefox flake (1/90 on P8 and P9) | Heading-size amendment + golden lines; tab AA tokens; guard simplification; 4 tests settle the inspector before their baseline; 2 gate runs plus a P8 baseline A/B | AI wrote tests, implementation, E2E and diagnostics; human approved the plan, refinements, the failed-run requirement and the amendment | Review: independent FAIL (F1 High, F2 Medium, F3 Low, F4–F6 Info); follow-up PASS (R1 Low, R2–R3 Info). Remediation: F3 fixed test-first (2 red; mutation 2/2 detected); F1 test split then approved 15 s per-file timeout (repeat checks before it: 1/10 and 1/4 failed; after: 3/3 coverage runs and 1 full chain passed); F2 and R1 documentation only. Final gate: 1367/1367, 98.5% lines, E2E 291/291 (2 workers). Manual browser review passed. Time not measured |
-| P10 | | | | | | | | |
+| P10 | | | 1 plan revision (D1–D11) before coding; human dispositions after the independent review (R1–R11) | During implementation: the F1 perf fix, stop the flake hunt at 90, rerun the gate. Follow-up: gate split, F6, F7 | Red phase for F1–F3 and F6; mutation checks for F1, F3 and F6 (4 mutants, all detected). Found by tests: 2 serious axe findings (F2, F4), 1 SPEC E10 defect (F3), 2 render-scope perf defects (F1, F6), 2 test races (F5 keyboard, F7 dialog animation) | 2 failed gates (perf under parallel load; Firefox flake); gate split; 1 passing follow-up gate; A/B and diagnostic runs | AI wrote tests, fixes, harnesses and diagnostics; human approved plan, fixes and dispositions | Independent review: BLOCKED (R1–R2 High). Follow-up gate EXIT 0. Open: Chromium NFR-1 Event Timing 64 ms (not verified). Time not measured |
 | P11 | | | | | | | | |
 
 ## Open questions

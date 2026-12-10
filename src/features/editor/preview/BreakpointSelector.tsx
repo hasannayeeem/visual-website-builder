@@ -39,7 +39,10 @@ export function BreakpointSelector() {
         const Icon = ICONS[id];
         return (
           <Tooltip key={id} title={`${label} (${width} px)`}>
-            <Radio.Button value={id}>
+            {/* An explicit name on the radio itself: AntD gives the input `aria-describedby`
+                while the tooltip is open, and an icon-only label then reads as no label at
+                all (axe `label-title-only`, found in P10). */}
+            <Radio.Button value={id} aria-label={label}>
               <Icon aria-label={label} />
             </Radio.Button>
           </Tooltip>

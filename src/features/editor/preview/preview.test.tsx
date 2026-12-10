@@ -220,6 +220,26 @@ describe('preview mode (FR-14, P7-D4, P7-D5)', () => {
     expect(state().ui.mode).toBe('preview');
   });
 
+  it('a linked Button never navigates in preview: no link, and a click changes nothing (P7 F5)', () => {
+    const linked = buildDoc([{ id: 's1', children: [{ id: 'b1', type: 'button' }] }]);
+    const b1 = linked.nodes.b1;
+    if (b1?.type !== 'button') throw new Error('fixture');
+    linked.nodes.b1 = {
+      ...b1,
+      props: { ...b1.props, label: 'Go', href: 'https://example.com/', openInNewTab: true },
+    };
+    setup(linked);
+    enterPreview();
+    const before = state();
+    const href = window.location.href;
+    expect(within(canvas()).queryByRole('link')).toBeNull();
+    expect(canvas().querySelector('a, [href]')).toBeNull();
+    fireEvent.click(within(canvas()).getByText('Go'));
+    expect(window.location.href).toBe(href);
+    expect(state().history).toBe(before.history);
+    expect(state().ui.mode).toBe('preview');
+  });
+
   it('an empty page previews as an empty frame', () => {
     setup(buildDoc([]));
     enterPreview();

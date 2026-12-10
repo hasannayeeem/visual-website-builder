@@ -709,6 +709,89 @@ Fix (approved, test-only):
 
 ---
 
+### P10 — Hardening: E2E, accessibility, performance, cross-browser (2026-12-10 to 2026-12-11; accepted)
+**Built:**
+- **Tests:**
+  - `perf.spec.ts` (next-paint approximation, Event Timing comparison, LCP), using a 200-node fixture
+  - `a11y.spec.ts` (full axe matrix)
+  - `keyboard-journey.spec.ts`
+  - `no-network.spec.ts` (request recorder, observation only)
+  - `drag-drop-gaps.spec.ts` (P6 gaps)
+  - `edge-cases.spec.ts` (§13 E9 on the canvas, E10)
+  - `renderScope.test.tsx`
+  - the deferred P7/P8 unit tests
+- **Fixes:**
+  - re-render scope: `NodeFrame` memo, and `EditorDndProvider` reads `present` only during a drag preview
+  - select-target names contain the full visible text
+  - the broken-image placeholder
+  - breakpoint radio labels
+
+**Decisions:** P10-D1 … D11 (plan revision 2). During implementation, the human approved the perf fix, chose to stop the flake investigation at 90 repeats, and chose to rerun the gate unchanged instead of moving perf out of it.
+
+**Surprises and lessons:**
+- **Measure before optimising, and the first measurement may fail.** The 50 ms target failed in every browser on the baseline. Profiling showed every edit re-rendered all 200 frames and their drag handles, which is much more than the frame that changed. Narrowing two subscriptions fixed it. A render-count test (red, then green, then mutation-checked) protects the fix better than timings do.
+- **A latency number depends on its definition.** Our approximation (rAF + MessageChannel after the DOM change) and Chromium's Event Timing, which includes presentation, differ by 16–32 ms for text edits. Edit p95 by Event Timing is 56 ms even when the approximation reads 24 ms. Both are reported; neither is hidden.
+- **Latency assertions and parallel test runs conflict.** Isolated, every browser passed with a wide margin. In the 2-worker gate, p95 reached 50–87 ms in some browsers. The threshold was not relaxed and the test was not excluded; the conflict is left for a human decision.
+- **"Label in name" is broader than the original finding.** The Image case led to the general rule (the accessible name contains the full visible text), which also caught long headings. axe also found an AntD case: a tooltip's `aria-describedby` turns an icon-only radio into "label-title-only".
+- **Keyboard tests expose widget timing.** rc-menu moves focus one frame after the key press. Pressing ahead exported the wrong format in Firefox. Waiting for focus before each key fixed the test; it was not a product defect.
+- **Not reproducing a flake proves little.** 90 targeted repeats passed, then the same flake reproduced in a gate run. It is recorded as unresolved.
+
+**AI assistance:**
+- **Helped:** the measurement harness and its statistics; CPU profiling of a scratch build; mutation checks of each fix; probing AntD behaviour in throwaway scripts before encoding it in tests.
+- **Misled:**
+  - I first used `catch(() => false)` in a focus helper, which turned an ambiguous locator into "never reached".
+  - I assumed ArrowDown enters the AntD menu.
+  - My first menu-navigation loop pressed keys ahead of focus.
+  - A stale probe server on a shared port silently served an old build until I checked the process list.
+- **Verification:**
+  - Isolated evidence run: passed (39/39).
+  - Approved gate: failed in both P10 runs (perf under load ×2; the import flake once; a test race that is now fixed).
+  - No stability claims are made.
+
+**Metrics:**
+- Unit: 1367 → 1433 tests.
+- E2E: 291 → 354 tests.
+- Coverage: 98.50% → 98.56% lines, 91.37% → 91.58% branches.
+- Time is not logged.
+
+
+#### P10 follow-up (2026-12-11, after the independent review)
+**Built:** the properties-panel render-scope fix (F6, test-first, with `renderScope.test.tsx` in `properties/`); the `openedDialog()` test helper for the AntD dialog opening race (F7); the two-stage E2E gate (`e2e:functional`, then `e2e:perf` with one worker); and doc corrections R4, R5, R7 and R8.
+
+**Decisions (human):** the gate split was approved in principle with perf mandatory and thresholds unchanged. NFR-1 is not declared met on the approximation alone. WebKit LCP, the Export-menu ArrowDown behaviour and `EditorLayout.tsx:66` are accepted limitations. F2 and F4 were approved after the fact.
+
+**Surprises and lessons:**
+- **Event Timing's breakdown finds what a single number hides.** `processingStart`/`processingEnd` split the 56 ms into handler work and presentation. The handler work (~14 ms per keystroke, even on a 2-node page) led to the real defect: every edit re-rendered all 19 property fields.
+- **Count renders with React's own flag, not prop identity.** My first commit trace compared fibers with their alternates and blamed the whole app, because bailed-out subtrees keep stale alternates. Using the `PerformedWork` flag, and descending only into fibers that were actually cloned, gave the true scope.
+- **A fix can be real and still not move the headline number.** The A/B shows padding edits fell below 16 ms by Event Timing, while text edits stayed at 56–64 ms. That residual is presentation delay with an idle main thread, so it was not ours to fix in React.
+- **Stable is not settled.** AntD dialogs sit still, invisible, for a few frames before the zoom starts. Playwright's stability check passes on that static box, and the click then lands where the shrinking button no longer is. Reproducing that on purpose (5/5) was more convincing than 100 passing stress repeats.
+- **React Compiler lint rejects closures that mutate captured variables inside `useMemo`.** A module-level snapshot factory with the same behaviour passes without a suppression.
+
+**AI assistance:**
+- **Helped:** scratch diagnostics (an Event Timing breakdown, a CPU profile, a DevTools-hook render trace, Long Animation Frames, frame-by-frame dialog geometry); test-first fixes with mutation checks; a same-machine A/B instead of comparing numbers across days.
+- **Misled:**
+  - the first render attribution (prop-identity heuristic), corrected before acting on it;
+  - expecting the F6 fix to fix Chromium's text-edit Event Timing, which the A/B disproved;
+  - running unit tests while my own dev and production servers were up, which caused 2 load timeouts (re-run clean: 1437/1437).
+- **Verification:** the follow-up gate passed once (exit 0, 535 s: 1437 unit, 342 functional E2E, 12 perf). Chromium NFR-1 by Event Timing is 64 ms, so it is **not verified**. One passing run is not a stability claim.
+
+**Metrics:** unit 1433 → 1437; E2E unchanged at 354 (342 + 12); coverage 98.56% → 98.57% lines, 91.58% → 91.65% branches. Time is not logged.
+
+**Human decisions on the follow-up (2026-12-11, round 2):**
+- Chromium NFR-1 is an **accepted known limitation, not a verification**: Event Timing p95 64 ms exceeds the unchanged 50 ms target, and the root cause is unknown. GPU/raster tracing is deferred, and P11 re-measures.
+- The both-measures rule (PRD NFR-1/2) is approved.
+- The AGENTS.md commands-table update is approved.
+- P11 CI policy: perf runs with one worker and zero retries, functional E2E may retry, and both stages are mandatory.
+- F7 is accepted as a test synchronization improvement, with the original failure's root cause still uncertain.
+
+**Lesson:** accepting a limitation explicitly, with the number and the unknown cause on record, is different from weakening the requirement. The target, the measurement rule and the failing value all stay visible.
+
+**Documentation deliverables:** `docs/PERFORMANCE.md` (the performance case study) and a README "Performance & Engineering Quality" section. While writing them, a re-check of the logged runs found two overstatements in my own PLAN text: padding edits were below 16 ms in **3 of 4** runs, not 4 of 4, and the pre-fix input delay was 0.1 ms, not ≈ 3 ms. Both were corrected with the human's approval, and the original wording is noted. **Lesson:** a case study written for an outside reader is a useful audit. Re-deriving every number from the raw logs caught errors that a re-read of the summary did not.
+
+**Final approval (human, 2026-12-11):** the human completed the manual browser review (no per-check details were recorded, so none are claimed) and formally accepted Phase 10 as complete, with the documented limitations. Chromium NFR-1 stays unmet against the 50 ms target. P11 keeps the performance re-measurement and the zero-retry performance policy. The human approved the commit "Complete Phase 10 hardening, performance optimization and verification" (not pushed).
+
+---
+
 ## 5. Practical learning outcomes (template per phase)
 ```
 ### Pn — <title> (<date>)

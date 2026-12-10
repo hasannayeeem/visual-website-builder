@@ -235,3 +235,79 @@ describe('export security: CSS values cannot leave their declaration (SPEC §11.
     assertDomSafe(html);
   });
 });
+
+/**
+ * The remaining style and layout keys (P8 review F4, completed in P10): every key that reaches
+ * the stylesheet re-validates its value, so a payload that bypasses the schema is dropped.
+ */
+describe('export security: the remaining style and layout keys (P8 F4, P10)', () => {
+  type Target = 'heading' | 'image' | 'section';
+  const CASES: readonly (readonly [
+    string,
+    Target,
+    (payload: string) => Record<string, unknown>,
+  ])[] = [
+    ['style.lineHeight', 'heading', (p) => ({ style: { lineHeight: p } })],
+    ['style.fontWeight', 'heading', (p) => ({ style: { fontWeight: p } })],
+    ['style.textAlign', 'heading', (p) => ({ style: { textAlign: p } })],
+    ['image width (value)', 'image', (p) => ({ width: { value: p, unit: 'px' } })],
+    ['image width (unit)', 'image', (p) => ({ width: { value: 50, unit: p } })],
+    ['section direction', 'section', (p) => ({ direction: p })],
+    ['section gap (unit)', 'section', (p) => ({ gap: { value: 8, unit: p } })],
+    ['section alignItems', 'section', (p) => ({ alignItems: p })],
+    ['section justifyContent', 'section', (p) => ({ justifyContent: p })],
+  ];
+  const cases = CASES.flatMap(([name, target, patch]) =>
+    CSS_PAYLOADS.map((payload) => [name, target, patch, payload] as const),
+  );
+
+  it.each(cases)(
+    '%s (%s) ← payload is dropped by the serializers',
+    (_name, target, patch, payload) => {
+      const merge = (node: Node, extra: Record<string, unknown>): Node => {
+        const { style, ...rest } = extra as { style?: Record<string, unknown> };
+        const props = node.props as Record<string, unknown> & { style: Record<string, unknown> };
+        return {
+          ...node,
+          props: { ...props, ...rest, style: { ...props.style, ...(style ?? {}) } },
+        } as Node;
+      };
+      const leafType = target === 'image' ? 'image' : 'heading';
+      let leaf = createNode(leafType, 'n1');
+      let section = { ...createNode('section', 's1'), children: ['n1'] } as Node;
+      // Bypasses the schema on purpose: the serializers must re-validate (defense in depth).
+      if (target === 'section') section = merge(section, patch(payload));
+      else leaf = merge(leaf, patch(payload));
+      // A safe src, so the image (and its width rule) is actually exported.
+      if (leaf.type === 'image')
+        leaf = { ...leaf, props: { ...leaf.props, src: 'https://example.com/a.png', alt: 'x' } };
+      const doc: PageDocument = {
+        page: createDefaultPageSettings(),
+        rootIds: ['s1'],
+        nodes: { s1: section, n1: leaf },
+      };
+      const html = serializeHtml(doc);
+      const style = html.slice(
+        html.indexOf('<style>') + '<style>'.length,
+        html.indexOf('</style>'),
+      );
+      for (const fragment of [
+        'expression',
+        'url(',
+        '<',
+        'display:none',
+        'background:url',
+        'alert',
+      ]) {
+        expect(style).not.toContain(fragment);
+      }
+      // Every node rule holds only well-formed `property: value;` declarations.
+      const rules = [...style.matchAll(/\.c\d+ \{ (.*) \}/g)];
+      expect(rules.length).toBeGreaterThanOrEqual(2); // the section and its leaf are styled
+      for (const [, body] of rules)
+        for (const declaration of (body ?? '').split('; '))
+          expect(declaration).toMatch(/^[a-z-]+: [^;{}<>]+;?$/);
+      assertDomSafe(html);
+    },
+  );
+});

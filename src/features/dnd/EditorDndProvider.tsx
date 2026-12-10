@@ -82,7 +82,6 @@ export function EditorDndProvider({ children }: { children: ReactNode }) {
   const store = useEditorStore();
   const focus = useFocusRequest();
   const run = useEditAction();
-  const present = useEditor((s) => s.history.present);
   const [isDragging, setDragging] = useState(false);
   const [preview, setPreview] = useState<DragPreview | null>(null);
   const [overlayLabel, setOverlayLabel] = useState<string | null>(null);
@@ -190,14 +189,17 @@ export function EditorDndProvider({ children }: { children: ReactNode }) {
     controller.cancel();
   };
 
+  // The indicator needs the document only while a drag preview exists (`indicatorFor` returns
+  // null otherwise). Subscribing to it at all times changed the drag context and re-rendered
+  // DndContext, and with it every drag handle, on each ordinary edit (P10, NFR-1/NFR-2).
+  const present = useEditor((s) => (preview?.plan && preview.slot ? s.history.present : null));
+  const indicator = useMemo(
+    () => (present ? indicatorFor(present, preview) : null),
+    [present, preview],
+  );
   const state = useMemo<DragState>(
-    () => ({
-      isDragging,
-      preview,
-      indicator: indicatorFor(present, preview),
-      libraryClickGuard,
-    }),
-    [isDragging, preview, present, libraryClickGuard],
+    () => ({ isDragging, preview, indicator, libraryClickGuard }),
+    [isDragging, preview, indicator, libraryClickGuard],
   );
 
   return (

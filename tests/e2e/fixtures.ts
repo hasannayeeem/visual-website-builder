@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page } from '@playwright/test';
 
 export const STORAGE_KEY = 'aiwb:document';
@@ -121,4 +122,81 @@ export async function keyboardPickUp(page: Page, name: string): Promise<void> {
   await page.keyboard.press('Space');
   await expect(page.getByTestId('dnd-live-region')).toContainText('current position');
   await page.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+}
+
+/**
+ * The open confirmation dialog, returned only once its opening animation has finished.
+ *
+ * An AntD dialog opens in phases: for a few frames ("prepare", "start") it sits invisible but
+ * static at its final position, then a zoom animation scales it from about 0.2 back to full size.
+ * Playwright's stability and hit-target checks can pass during the static frames. If the zoom
+ * starts before the click is delivered, the button has shrunk away from the click point, the click
+ * lands on the dialog wrapper and the dialog stays open. That was the intermittent Firefox import
+ * failure (P10 follow-up; reproduced 5/5 by clicking just after the zoom starts). The `ant-zoom`
+ * classes are removed when the animation ends, so this waits for a state, not for a time.
+ */
+export async function openedDialog(page: Page): Promise<Locator> {
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).not.toHaveClass(/\bant-zoom/);
+  return dialog;
+}
+
+/**
+ * @axe-core/playwright@4.14.1 ships its own playwright-core (^1.63) while @playwright/test is
+ * pinned to 1.57.0 for macOS 13 (ADR-011), so its Page *type* differs from ours. The runtime API
+ * it uses is compatible; only the type is cast (same cast as `a11y-smoke.spec.ts`, P5).
+ */
+type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
+
+/** Waits until CSS transitions and animations have finished, so axe measures settled UI. */
+export const settled = (page: Page) =>
+  page.waitForFunction(() => document.getAnimations().length === 0);
+
+/**
+ * NFR-4: serious and critical axe violations, formatted for a readable `toEqual([])` failure.
+ * `include` scopes the scan (CSS selector); the default is the whole page.
+ */
+export async function seriousOrCritical(page: Page, include?: string): Promise<string[]> {
+  await settled(page);
+  let builder = new AxeBuilder({ page: page as unknown as AxePage });
+  if (include) builder = builder.include(include);
+  return (await builder.analyze()).violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => `${v.id}: ${v.help} — ${v.nodes.map((n) => n.target.join(' ')).join('; ')}`);
+}
+
+/**
+ * NFR-11 request recorder (PLAN P10-D5). It only *observes* `request` events: nothing is routed,
+ * blocked or suppressed, so it cannot hide a request.
+ *
+ * Classification, once `startJourney()` marks the end of the initial load:
+ * - **user-configured**: the URL is exactly a document Image `src` the author entered
+ * - **app-generated**: any other request after the initial load (same origin or not), and any
+ *   request to another origin during the load
+ */
+export function recordRequests(page: Page, appOrigin: string, userImageUrls: string[] = []) {
+  const all: { url: string; journey: boolean }[] = [];
+  let journey = false;
+  page.on('request', (request) => all.push({ url: request.url(), journey }));
+  const userConfigured = (url: string) => userImageUrls.includes(url);
+  const isAppOrigin = (url: string) => {
+    try {
+      return new URL(url).origin === appOrigin;
+    } catch {
+      return false;
+    }
+  };
+  return {
+    all,
+    startJourney: () => {
+      journey = true;
+    },
+    appGenerated: () =>
+      all
+        .filter((r) => !userConfigured(r.url) && (r.journey || !isAppOrigin(r.url)))
+        .map((r) => r.url),
+    userConfigured: () => all.filter((r) => userConfigured(r.url)).map((r) => r.url),
+    otherOrigins: () => all.filter((r) => !isAppOrigin(r.url)).map((r) => r.url),
+  };
 }

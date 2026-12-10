@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { SEEDED_DOCUMENT, childIds, openEditor, seedStorage } from './fixtures';
+import { SEEDED_DOCUMENT, childIds, openEditor, openedDialog, seedStorage } from './fixtures';
 
 test.describe('US-9 JSON import and export', () => {
   test('exports the page as a versioned JSON file', async ({ page }) => {
@@ -24,7 +24,7 @@ test.describe('US-9 JSON import and export', () => {
       mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify(SEEDED_DOCUMENT)),
     });
-    const dialog = page.getByRole('dialog');
+    const dialog = await openedDialog(page);
     await expect(dialog).toContainText('clears undo history');
     await dialog.getByRole('button', { name: 'Import' }).click();
     await expect.poll(() => childIds(canvas, 's1')).toEqual(['h1', 't1']);

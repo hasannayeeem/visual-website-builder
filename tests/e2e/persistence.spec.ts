@@ -5,6 +5,7 @@ import {
   statusBar,
   childIds,
   openEditor,
+  openedDialog,
   seedStorage,
   selectTarget,
   waitForSaved,
@@ -69,7 +70,8 @@ test.describe('US-8 autosave and restore', () => {
 
     await expect(first.getByText('This page was changed in another tab')).toBeVisible();
     await first.getByRole('button', { name: 'Load newer version' }).click();
-    await first.getByRole('dialog').getByRole('button', { name: 'Replace my page' }).click();
+    // Same opening-animation race as the import confirmation (see `openedDialog`).
+    await (await openedDialog(first)).getByRole('button', { name: 'Replace my page' }).click();
     const firstCanvas = first.getByRole('region', { name: 'Canvas' });
     await expect.poll(() => childIds(firstCanvas, 's1')).toEqual(['t1']);
     await expect(first.getByText('This page was changed in another tab')).toBeHidden();

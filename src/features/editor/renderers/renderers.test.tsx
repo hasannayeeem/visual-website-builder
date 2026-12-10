@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createNode } from '@/core/model/factory';
 import type { NodeOfType } from '@/core/model/schema';
@@ -57,6 +57,9 @@ describe('renderers (SPEC §4.2, non-interactive canvas content)', () => {
     const label = screen.getByText('Buy');
     expect(label).toHaveStyle({ display: 'inline-block', textDecoration: 'none' });
     expect(label.style.color).toBe('rgb(255, 255, 255)'); // the default white wins over inherit
+    // P8 Button parity fix (P8 review N3): never stretched by its flex container.
+    expect(label.style.width).toBe('fit-content');
+    expect(label.style.height).toBe('fit-content');
     const base = node('button').props.style;
     rerender(
       <Button
@@ -87,6 +90,48 @@ describe('renderers (SPEC §4.2, non-interactive canvas content)', () => {
     expect(
       screen.getByRole('img', { name: 'Image placeholder: no image set' }),
     ).toBeInTheDocument();
+  });
+
+  describe('a safe image URL that fails to load (SPEC §13 E10, P10-D9)', () => {
+    const A = 'https://example.com/missing.png';
+    const B = 'https://example.com/other.png';
+
+    it('shows the placeholder with the alt text instead of a broken image', () => {
+      const ImageContent = renderers.image;
+      render(<ImageContent node={node('image', { src: A, alt: 'A cat' })} />);
+      const img = document.querySelector('img');
+      expect(img).toHaveAttribute('src', A);
+      act(() => {
+        fireEvent.error(img!);
+      });
+      expect(document.querySelector('img')).toBeNull();
+      expect(screen.getByRole('img', { name: 'Image placeholder: A cat' })).toBeInTheDocument();
+      expect(screen.getByText('Image: A cat')).toBeInTheDocument();
+    });
+
+    it('recovers when the src changes to another URL, and again when it changes back', () => {
+      const ImageContent = renderers.image;
+      const { rerender } = render(<ImageContent node={node('image', { src: A, alt: 'A cat' })} />);
+      act(() => {
+        fireEvent.error(document.querySelector('img')!);
+      });
+      rerender(<ImageContent node={node('image', { src: B, alt: 'A cat' })} />);
+      expect(document.querySelector('img')).toHaveAttribute('src', B);
+      rerender(<ImageContent node={node('image', { src: A, alt: 'A cat' })} />);
+      expect(document.querySelector('img')).toHaveAttribute('src', A); // retried, not remembered
+    });
+
+    it('a late error event from the previous URL cannot affect the new image', () => {
+      const ImageContent = renderers.image;
+      const { rerender } = render(<ImageContent node={node('image', { src: A, alt: 'A cat' })} />);
+      const previous = document.querySelector('img')!;
+      rerender(<ImageContent node={node('image', { src: B, alt: 'A cat' })} />);
+      act(() => {
+        fireEvent.error(previous); // stale: the old element's load failed after the change
+      });
+      expect(document.querySelector('img')).toHaveAttribute('src', B);
+      expect(screen.queryByRole('img', { name: /placeholder/ })).toBeNull();
+    });
   });
 
   it('renders decorative images with empty alt text', () => {
