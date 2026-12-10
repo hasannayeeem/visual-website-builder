@@ -10,6 +10,30 @@ const serverCommand = process.env.PW_SKIP_BUILD
   ? `npm run start -- --port ${PORT}`
   : `npm run build && npm run start -- --port ${PORT}`;
 
+/**
+ * Deployed-site verification only (PLAN P11, approved): `PLAYWRIGHT_BASE_URL=https://… npx playwright
+ * test <specs>` runs against an already-running deployment, so no local server is started. Unset
+ * (the default), everything is exactly as before. The value must be an absolute http(s) URL without
+ * credentials; anything else stops the run instead of silently testing the wrong target.
+ */
+function externalBaseURL(value: string | undefined): string | undefined {
+  if (value === undefined || value === '') return undefined;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`PLAYWRIGHT_BASE_URL is not a valid URL: ${value}`);
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error(`PLAYWRIGHT_BASE_URL must use http or https: ${value}`);
+  }
+  if (url.username || url.password) {
+    throw new Error('PLAYWRIGHT_BASE_URL must not contain credentials');
+  }
+  return url.origin;
+}
+const EXTERNAL_BASE_URL = externalBaseURL(process.env.PLAYWRIGHT_BASE_URL);
+
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
@@ -18,7 +42,7 @@ export default defineConfig({
   workers: isCI ? 2 : undefined,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
-    baseURL: `http://localhost:${PORT}`,
+    baseURL: EXTERNAL_BASE_URL ?? `http://localhost:${PORT}`,
     trace: 'on-first-retry',
   },
   // NFR-6: Chromium (also covers Edge), Firefox, WebKit.
@@ -31,10 +55,12 @@ export default defineConfig({
     { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: DEFAULT_VIEWPORT } },
     { name: 'webkit', use: { ...devices['Desktop Safari'], viewport: DEFAULT_VIEWPORT } },
   ],
-  webServer: {
-    command: serverCommand,
-    url: `http://localhost:${PORT}`,
-    reuseExistingServer: !isCI,
-    timeout: 180_000,
-  },
+  webServer: EXTERNAL_BASE_URL
+    ? undefined
+    : {
+        command: serverCommand,
+        url: `http://localhost:${PORT}`,
+        reuseExistingServer: !isCI,
+        timeout: 180_000,
+      },
 });
