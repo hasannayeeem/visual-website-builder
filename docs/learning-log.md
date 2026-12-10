@@ -809,6 +809,29 @@ Fix (approved, test-only):
 
 **Final approval (human, 2026-12-11):** the human completed the manual browser review (no per-check details were recorded, so none are claimed) and formally accepted Phase 10 as complete, with the documented limitations. Chromium NFR-1 stays unmet against the 50 ms target. P11 keeps the performance re-measurement and the zero-retry performance policy. The human approved the commit "Complete Phase 10 hardening, performance optimization and verification" (not pushed).
 
+### P11 — CI, deployment and final report (2026-12-11; awaiting final review)
+
+**What happened**
+1. **Preflight before any external action:** repository identity and visibility, the exact commits to publish, a secret and private-data scan, a fast-forward check, Playwright compatibility, and the Vercel CLI status. The human then approved five decisions (P11-D1 to D5).
+2. **Publishing:** the P10 commit and two scoped P11 commits (the CI workflow, then the base-URL override) went to `main` as fast-forward pushes. The first P11 push was **rejected**, because the `gh` token lacked the `workflow` scope. Nothing was partly published; the human refreshed the token.
+3. **CI went green on the third run.** Each failure was investigated before any change, and neither fix touched a test:
+   - **Run 1:** the warnings-as-errors build check caught Next's "No build cache found" notice. Next's source shows it is printed on CI whenever `.next/cache` is missing. Fixed with the documented cache, plus an exemption for exactly that notice (human choice among three options).
+   - **Run 2:** 27 Firefox tests crashed the page on every attempt, while Chromium and WebKit passed. The traces showed no failed assertion, only "Page crashed", and the pattern matched an open upstream regression in Firefox 159 (Playwright 1.65.x). The human approved pinning CI to 1.64.1.
+4. **Branch protection** was applied only after the first green run, using the check names read from the API, then read back.
+5. **Deployment:** the human imported the repository into Vercel. The deployed commit was confirmed through Vercel's GitHub commit status. Every functional test passed against the production URL. The performance stage failed one test (WebKit undo 55 ms), which is recorded, not re-run.
+
+**Decisions:** P11-D1 to D9 (PLAN P11); ADR-013 and its two amendments. In P11-D8 the human accepted the four further latency findings as limitations, keeping the conservative p95 reading. In P11-D9 the README screenshots were re-captured from the deployment, because they predated the Inspector.
+
+**Lessons**
+- **A strict gate earns its keep on day one.** The warnings-as-errors check failed on its first run. The fix was to understand the warning, then make the narrowest exemption and record it.
+- **"Latest" and "current" are different things.** The newest Playwright crashed one browser. A pinned, slightly older release with a recorded reason (and an exit condition) is better evidence than a red pipeline or a skipped browser.
+- **Measure in more than one environment.** The Chromium edit-latency finding reproduced on Linux CI with newer Chromium, so it is not a quirk of the development machine. Other numbers moved between environments, sometimes past the threshold. Single runs cannot separate noise from regressions.
+- **Some actions need the human's credentials.** The token scope and the Vercel import could not be delegated, and should be planned as human steps.
+
+**How AI assistance helped or misled**
+- *Helped:* reading Next's source to explain the build notice, extracting failure signatures from about 4,000 lines of CI log and from traces, and keeping evidence per environment.
+- *Misled or needed correction:* the first workflow used YAML anchors, which were replaced with explicit steps before the push. The first plan assumed a plain push would carry the workflow file, but the token scope blocked it.
+
 ---
 
 ## 5. Practical learning outcomes (template per phase)
