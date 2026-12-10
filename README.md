@@ -4,7 +4,7 @@ A browser-based visual editor for composing single-page websites, built with Nex
 
 **Live demo:** <https://visual-website-builder-one.vercel.app> · **CI:** [GitHub Actions](https://github.com/hasannayeeem/visual-website-builder/actions/workflows/ci.yml)
 
-> **Status:** all 12 phases (P0–P11) are implemented. Phase 11 (CI, deployment and the final report) is awaiting final human review. Some performance targets are not met in some browsers and environments; these are documented as limitations, not passes (see [Known limitations](#known-limitations)).
+> **Status:** complete. All 12 phases (P0–P11) are done and signed off (2026-12-11). Some performance targets are not met in some browsers and environments; these are documented as limitations, not passes (see [Known limitations](#known-limitations)).
 
 ![The editor at 1920 × 1080: the component library on the left; the canvas with a landing page in labelled Sections; a selected heading with its node toolbar; the Properties tab beside the Inspector tab on the right; undo/redo, duplicate and delete, the Desktop, Tablet and Mobile width selector, Import JSON, Export, New page and Preview in the header](docs/screenshots/editor.png)
 
@@ -245,7 +245,7 @@ Each round followed the same loop: reproduce, plan, approve, test first, fix, fu
 | P8 | Secure standalone HTML export: escaping per context, URL allowlist, validated CSS, no scripts, attack-payload test corpus | ✅ Done |
 | P9 | Rule-based inspector for accessibility, SEO, design and security issues; provider interface for a future server-side model | ✅ Done |
 | P10 | Hardening: performance measurement, keyboard-only journey, cross-browser and accessibility sweep | ✅ Done, with documented limitations (Chromium edit latency unmet) |
-| P11 | CI (GitHub Actions), Vercel deployment, learning report, demo script | ✅ Implemented; awaiting final review |
+| P11 | CI (GitHub Actions), Vercel deployment, learning report, demo script | ✅ Done, with documented limitations (latency misses in some browsers and environments) |
 
 ## Known limitations
 - **The inspector is rule-based only.** It checks the 12 specified rules, not every WCAG criterion; a language-model provider is an interface, not implemented.

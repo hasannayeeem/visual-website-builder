@@ -8,7 +8,7 @@ A summary of what this project set out to do, how it was built with an AI coding
 
 **Goal:** a client-side visual editor (Next.js, TypeScript, Ant Design, Zustand, dnd-kit, Zod), and a demonstration that AI assistance can be used with professional discipline: decisions written before code, claims backed by evidence, and a human reviewing every phase.
 
-**Delivered (P0–P10):**
+**Delivered (P0–P11):**
 - 23 functional requirements: editing, drag and drop, undo/redo, responsive preview, autosave, JSON import/export, secure HTML export and a rule-based inspector.
 - 12 measurable non-functional requirements with recorded evidence.
 - 12 user stories, each covered by E2E tests.
@@ -153,7 +153,7 @@ Summary of [PERFORMANCE.md](PERFORMANCE.md):
 
 | Measure (from PLAN and the learning log) | Value |
 |---|---|
-| Phases completed with human sign-off | 11 (P0–P10); P11 pending final review |
+| Phases completed with human sign-off | 12 (P0–P11) |
 | ADRs | 13 |
 | CI runs to the first green run (each failure investigated) | 3 |
 | Unit and component tests | 1,437 |

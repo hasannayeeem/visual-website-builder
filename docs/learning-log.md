@@ -809,7 +809,7 @@ Fix (approved, test-only):
 
 **Final approval (human, 2026-12-11):** the human completed the manual browser review (no per-check details were recorded, so none are claimed) and formally accepted Phase 10 as complete, with the documented limitations. Chromium NFR-1 stays unmet against the 50 ms target. P11 keeps the performance re-measurement and the zero-retry performance policy. The human approved the commit "Complete Phase 10 hardening, performance optimization and verification" (not pushed).
 
-### P11 — CI, deployment and final report (2026-12-11; awaiting final review)
+### P11 — CI, deployment and final report (2026-12-11; signed off)
 
 **What happened**
 1. **Preflight before any external action:** repository identity and visibility, the exact commits to publish, a secret and private-data scan, a fast-forward check, Playwright compatibility, and the Vercel CLI status. The human then approved five decisions (P11-D1 to D5).
@@ -831,6 +831,8 @@ Fix (approved, test-only):
 **How AI assistance helped or misled**
 - *Helped:* reading Next's source to explain the build notice, extracting failure signatures from about 4,000 lines of CI log and from traces, and keeping evidence per environment.
 - *Misled or needed correction:* the first workflow used YAML anchors, which were replaced with explicit steps before the push. The first plan assumed a plain push would carry the workflow file, but the token scope blocked it.
+
+**Final approval (human, 2026-12-11):** the human signed off the Phase 11 deliverables and the accepted limitations. PR #1 was merged as `d817437`. CI on `main` passed both required checks (run 48648982169), and Vercel deployed that commit to production. This completes the P0–P11 roadmap.
 
 ---
 
