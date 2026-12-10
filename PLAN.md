@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Current phase | **P10 — Hardening: ✅ Done (accepted by the human 2026-12-11, with documented limitations; committed as "Complete Phase 10 hardening, performance optimization and verification", not pushed). P11 — Deployment and demonstration: 🟨 implemented, awaiting final human review** (CI green, deployed, docs PR open). |
+| Current phase | **All phases complete. P0–P11 ✅ Done. P11 was signed off by the human on 2026-12-11** (PR #1 merged as `d817437`; CI green on `main`; deployed). Accepted limitations are listed in P10 and P11; unmet NFRs stay unmet. |
 | Last updated | 2026-12-11 |
 | Requirements / design | [PRD](./docs/PRD.md) · [SPEC](./docs/SPEC.md) · rules in [AGENTS.md](./AGENTS.md) |
 
@@ -30,7 +30,7 @@
 | P8 | Secure HTML export | P2 (core), P5 (UI trigger) | ✅ Done (approved 2026-12-08; local gate: `verify` chain with 2 E2E workers) |
 | P9 | Inspector | P2, P5, P8 (`safeUrl`) | ✅ Done (approved 2026-12-10; local gate: `verify` chain with 2 E2E workers) |
 | P10 | Hardening: E2E, a11y, performance, cross-browser | P5–P9 | ✅ Done (accepted 2026-12-11, with documented limitations; Chromium NFR-1 unmet) |
-| P11 | Deployment and demonstration | P10 | 🟨 Implemented; awaiting final review |
+| P11 | Deployment and demonstration | P10 | ✅ Done (signed off 2026-12-11; PR #1 merged as `d817437`; accepted latency limitations) |
 
 Status legend: ⬜ Not started · 🟨 In progress · 🟦 Awaiting review · ✅ Done
 
@@ -1608,6 +1608,12 @@ The Event Timing p95 is over the reported entries only (16 ms or more), the harn
 2. The p95 reading stays conservative. Over all 50 inputs (unreported inputs under 16 ms), Chromium undo/redo locally (1/50) and undo on the deployment (2/50) would be under 16 ms. This is recorded for context only; the status does not use it.
 
 **Review checkpoint:** final human sign-off.
+
+**Final approval (human, 2026-12-11):** the human approved the final Phase 11 deliverables and the documented limitations (P11-D7, P11-D8), and approved merging PR #1. Verified before merging: PR head `beeb428`, both required checks passed on that commit, and branch protection unchanged. PR #1 was merged with a normal merge commit and no admin override, as **`d817437`**. After merging:
+- CI on `main` ([run 48648982169](https://github.com/hasannayeeem/visual-website-builder/actions/runs/48648982169)) passed `verify` (functional E2E 342/342) and `performance` (12/12; 1 worker, 0 retries).
+- Vercel's production status for `d817437` reads success, and the production URL returns HTTP 200.
+
+**Phase 11 and the original P0–P11 roadmap are complete.** Unmet NFRs are not passes. Chromium NFR-1, the NFR-2 Event Timing findings and the single-run deployed misses stay accepted limitations. GPU/raster tracing and the deferred enhancements remain future work.
 
 ---
 
