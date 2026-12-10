@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Current phase | **P10 — Hardening: ✅ Done (accepted by the human 2026-12-11, with documented limitations; committed as "Complete Phase 10 hardening, performance optimization and verification", not pushed). P11 not started: awaiting approval.** |
+| Current phase | **P10 — Hardening: ✅ Done (accepted by the human 2026-12-11, with documented limitations; committed as "Complete Phase 10 hardening, performance optimization and verification", not pushed). P11 — Deployment and demonstration: 🟨 implemented, awaiting final human review** (CI green, deployed, docs PR open). |
 | Last updated | 2026-12-11 |
 | Requirements / design | [PRD](./docs/PRD.md) · [SPEC](./docs/SPEC.md) · rules in [AGENTS.md](./AGENTS.md) |
 
@@ -30,7 +30,7 @@
 | P8 | Secure HTML export | P2 (core), P5 (UI trigger) | ✅ Done (approved 2026-12-08; local gate: `verify` chain with 2 E2E workers) |
 | P9 | Inspector | P2, P5, P8 (`safeUrl`) | ✅ Done (approved 2026-12-10; local gate: `verify` chain with 2 E2E workers) |
 | P10 | Hardening: E2E, a11y, performance, cross-browser | P5–P9 | ✅ Done (accepted 2026-12-11, with documented limitations; Chromium NFR-1 unmet) |
-| P11 | Deployment and demonstration | P10 | ⬜ Not started |
+| P11 | Deployment and demonstration | P10 | 🟨 Implemented; awaiting final review |
 
 Status legend: ⬜ Not started · 🟨 In progress · 🟦 Awaiting review · ✅ Done
 
@@ -1535,30 +1535,69 @@ P11 keeps the performance re-measurement and the zero-retry, single-worker CI pe
 **Delivers:** production readiness, the learning report, measured AI productivity.
 
 **Tasks** (each external action needs **explicit approval** first)
-- [ ] Production build verification: `npm run build` with no warnings treated as errors; bundle size noted.
-- [ ] GitHub:
+- [x] Production build verification: `npm run build` with no warnings treated as errors; bundle size noted.
+- [x] GitHub:
   - create the repository, push and protect `main` (approval)
   - GitHub Actions CI running `format:check`, `lint`, `typecheck`, `test:coverage`, `build`, and E2E on 3 browsers, with Playwright reports as artifacts
-- [ ] Vercel deployment from GitHub (approval). Confirm the deployed app makes no network calls beyond its own assets.
-- [ ] Re-run the NFR-1 – NFR-4 measurements against the deployed URL, and in CI, and record them. Chromium NFR-1 is an accepted known limitation from P10 (Event Timing p95 64 ms, root cause unknown): re-measure it, and report it as not satisfied unless both measures pass.
-- [ ] **CI performance policy (human decision, 2026-12-11):**
+- [x] Vercel deployment from GitHub (approval). Confirm the deployed app makes no network calls beyond its own assets.
+- [x] Re-run the NFR-1 – NFR-4 measurements against the deployed URL, and in CI, and record them. Chromium NFR-1 is an accepted known limitation from P10 (Event Timing p95 64 ms, root cause unknown): re-measure it, and report it as not satisfied unless both measures pass.
+- [x] **CI performance policy (human decision, 2026-12-11):**
   - Functional E2E (`e2e:functional`) may keep the planned retry policy.
   - Performance tests (`e2e:perf`) run in isolation with **one worker and zero retries** (for example `--retries=0`, overriding `retries: 2` on CI), so a performance failure stays visible and is never reported as flaky-but-passing.
   - Both stages are mandatory CI steps.
-- [ ] Optional future work (deferred from P10): GPU/raster tracing of the Chromium text-edit presentation delay.
-- [ ] `docs/learning-report.md`, which summarises:
+- [ ] Optional future work (deferred from P10, deferred again by the human 2026-12-11): GPU/raster tracing of the Chromium text-edit presentation delay.
+- [x] `docs/learning-report.md`, which summarises:
   - architecture outcomes
   - the AI workflow
   - the ADR retrospective
   - lessons
   - **AI productivity measured from the logged per-phase data** (no claims without data)
-- [ ] Demo script (5–7 min): build a page → style → reorder by drag and keyboard → undo/redo → preview breakpoints → inspector fixes → export HTML → reload persistence → show tests and CI.
+- [x] Demo script (5–7 min, `docs/demo-script.md`): build a page → style → reorder by drag and keyboard → undo/redo → preview breakpoints → inspector fixes → export HTML → reload persistence → show tests and CI.
 
 **Acceptance criteria:** CI is green on `main`; the deployed URL works; the report cites measured data only.
 
 **Verification:** CI run link; deployed URL; `npm run verify` locally
 
-**Evidence:** _not run_
+**Decisions (human, 2026-12-11)**
+- **P11-D1, Playwright (ADR-013):** the lockfile keeps 1.57.0 for macOS 13. CI installs a pinned newer version without saving it, and a CI step fails if the manifest or lockfile changed. First 1.65.2; then **1.64.1** after Firefox 159 crashed pages in CI (upstream microsoft/playwright#43967).
+- **P11-D2, pushes and commits:** a fast-forward push of P10, then scoped P11 commits on `main` before protection. After protection, changes go through pull requests.
+- **P11-D3, branch protection on `main`:** required checks `verify` and `performance` (strict, run on the latest `main`), pull requests with 0 approvals, applied to admins, force pushes and deletion blocked. Applied after the first green run and read back from the API.
+- **P11-D4, Vercel:** a Hobby account, imported by the human from GitHub; project `visual-website-builder`; production branch `main`; default domain; no CLI, custom domain or paid services.
+- **P11-D5, deployed-site verification:** `PLAYWRIGHT_BASE_URL` (validated: absolute http(s), no credentials) points the suite at a deployment and starts no local server. Unset, nothing changes.
+- **P11-D6, build warnings:** CI fails on any warning line in `next build`, except exactly Next's "No build cache found" notice. CI caches `.next/cache`, and Next telemetry is off in CI.
+- **P11-D7, limitations accepted for delivery:** Chromium NFR-1 and the CI Chromium NFR-2 (undo) finding are accepted as documented limitations, **not passes**. GPU/raster tracing stays optional future work.
+
+**Evidence** (2026-12-11)
+
+| Check | Result |
+|---|---|
+| Push of P10 | `c2843d2..5d8ac07`, fast-forward |
+| CI run 1, [48625980480](https://github.com/hasannayeeem/visual-website-builder/actions/runs/48625980480) (`d4b71ed`) | ❌ `verify` failed at the build-warning step on Next's "No build cache found" notice. Format, lint, typecheck and 1,437 unit tests passed; coverage 98.57% lines, 91.65% branches, 97.42% functions, 97.23% statements. `performance` skipped. → P11-D6 |
+| CI run 2, [48626973030](https://github.com/hasannayeeem/visual-website-builder/actions/runs/48626973030) (`c62c34e`, Playwright 1.65.2) | ❌ Build clean. Functional E2E: 314 passed, 27 failed, 1 flaky. Every failure is Firefox 159 "Page crashed", on all 3 attempts (81 crashed attempts). Chromium 114/114; WebKit 114/114, with `import-export:6` passing on retry. → P11-D1 (1.64.1) |
+| CI run 3, [48631590213](https://github.com/hasannayeeem/visual-website-builder/actions/runs/48631590213) (`282ff4d`, Playwright 1.64.1: Chromium 156.0.8078.4, Firefox 157.0, WebKit 27.2) | ✅ `verify` and `performance` both passed. 1,437/1,437 unit tests; coverage unchanged; build with no warnings; functional E2E **342/342**, of which 2 WebKit tests passed only on retry (`edit-properties.spec.ts:9`, `html-export.spec.ts:134`); performance **12/12** with 1 worker and 0 retries. The browser-install step took 1,513 s in `verify` and 64 s in `performance` (not investigated). |
+| Bundle size (`npm run bundle-size`; local and CI builds identical) | The editor page references 10 JavaScript files: 1,492.8 KiB raw, **473.1 KiB gzip** (level 9). CSS: 0.1 KiB. All of `.next/static`: 1,521.7 KiB. |
+| Branch protection | Read back: checks `verify` and `performance`, strict, `enforce_admins` true, 0 required approvals, force pushes and deletion off |
+| Deployment | `https://visual-website-builder-one.vercel.app`, HTTP 200, `server: Vercel`, HSTS. Vercel's commit status reads success on **`282ff4d`**, the head of `main`. The page HTML names no outside origin. Deployed bundle: 1,493.3 KiB raw JavaScript, 483.6 KiB as served (Brotli). Vercel builds the app itself, so its chunk names differ. |
+| Deployed functional E2E (`PLAYWRIGHT_BASE_URL=… playwright test --grep-invert @perf --workers=2`, local Playwright 1.57.0) | ✅ **342/342**, zero retries. Includes `no-network.spec` (6/6: no request outside the app's origin during the core journey) and every axe scan, including the 30 runs of `a11y.spec` and `a11y-smoke.spec`: 0 serious or critical. |
+| Deployed performance (`--grep @perf --workers=1 --retries=0`) | ❌ EXIT 1: 11 passed, **1 failed**: WebKit NFR-2 undo p95 **55 ms** (threshold < 50). Not re-run. |
+| Local `npm run verify` (2-worker functional gate; macOS 13, Playwright 1.57.0) | ✅ EXIT 0 in 581 s. 1,437/1,437 unit tests; coverage 98.57% lines, 91.65% branches, 97.42% functions, 97.23% statements; build clean; functional E2E **342/342**; performance **12/12**. Event Timing p95: Chromium edit **64 ms** (25/50 entries), undo **56 ms** (1/50), redo **64 ms** (1/50). |
+
+**NFR status after P11** (p95; approximation / Event Timing; tables per environment in [docs/PERFORMANCE.md §7](docs/PERFORMANCE.md#7-phase-11-ci-and-deployed-measurements))
+
+| NFR | Local (P10; P11 gate) | CI | Deployed | Status |
+|---|---|---|---|---|
+| NFR-1 edit latency | Chromium 40.0 / **64** ❌; P11: 40.9 / **64** ❌ | Chromium 37.4 / **56** ❌; Firefox 12 / < 16; WebKit 29 / 24 | Chromium 41.4 / **72** ❌; Firefox 23 / **80** ❌ (7/50 entries); WebKit 39 / unsupported | **Not met in Chromium in any environment (accepted limitation, P11-D7).** Firefox missed by Event Timing in the single deployed run. Met in WebKit wherever measured. |
+| NFR-2 undo/redo latency | P10 met (Chromium Event Timing 32); P11: Chromium undo **56**, redo **64** ❌ (1/50 entries each) | Chromium undo **64** ❌ (7/50 entries); others met | Chromium undo **64** ❌ (2/50 entries); WebKit undo **55** ❌ (approximation) | **Not met in Chromium by the conservative reading in CI, on the deployment and in the P11 local run (CI finding accepted, P11-D7).** Met in the P10 local run. WebKit missed in the single deployed run. |
+| NFR-3 LCP < 2.5 s | Chromium 392, Firefox 529; P11: 392, 493; WebKit unsupported | ≤ 523 in all 3 browsers (WebKit 102) | Chromium 1,224, Firefox 1,614; WebKit unsupported | **Met** wherever measured. WebKit was measured only in CI. |
+| NFR-4 axe | passed | passed | passed | **Passed** (automated scope) |
+| NFR-6 cross-browser | pinned browsers | 342/342 on newer browsers, 2 retried | 342/342 | **Passed in CI** on Playwright 1.64.1 browsers, not the newest (1.65.x was blocked upstream) |
+| NFR-11 no network | passed | passed | passed (deployed origin) | **Passed** |
+
+The Event Timing p95 is over the reported entries only (16 ms or more), the harness's convention, which is conservative when few inputs are slow. Thresholds and assertions are unchanged.
+
+**Open for the human:**
+1. The deployed run's new misses (WebKit undo 55 ms; Firefox edit Event Timing 80 ms) and the P11 local Chromium undo/redo Event Timing readings are not covered by P11-D7.
+2. How to read Event Timing p95 when few inputs are slow. Over all 50 inputs (unreported inputs under 16 ms), Chromium undo/redo locally (1/50) and undo on the deployment (2/50) would be **under 16 ms**. CI undo (7/50) and the deployed Firefox edits (7/50) would stay among the slow entries. The status above keeps the conservative reading; changing it would be a measurement-rule decision.
 
 **Review checkpoint:** final human sign-off.
 
@@ -1580,7 +1619,7 @@ Fill this in at the end of each phase. Leave a cell empty rather than estimating
 | P8 | | | 1 plan + refinements (P8-D1 to D8, approved before coding); 1 decision during implementation (the "Export" menu) | 0 during implementation; 1 manual review defect (Button stretched in export and preview), fixed test-first | Red phase recorded for every core and UI step (security corpus and E2E written after the code). Mutation: 9/9 detected (8 by the security suite, 1 by the escape unit tests). Test-authoring errors found by first runs: 5 (doctype check, stylesheet slice, download extension, Undo precondition, Firefox request events). Gate: 15 header-layout failures (led to the "Export" menu). Review: independent PASS (F1–F5, no Critical/High); follow-up PASS (N1–N3, Low) | "Export" menu; Button `fit-content` fix + golden line + SPEC §11.2 row; 4 full verification runs (2 failed at default workers: layout, then intermittent timeouts; 2 passed with 2 workers) plus diagnostic stress and A/B runs | AI wrote tests, implementation, E2E and diagnostics; human approved the plan, decisions, the menu, the 2-worker gate, and found the Button regression | Default-worker E2E instability unresolved (root cause unproven). Time not measured |
 | P9 | | | 1 plan + 1 refinement round (D1–D8, then D2′, D3′, D3″, D7′, D8′), all before coding; 1 requirement during implementation (failed manual Run) | 1 decision during implementation: the heading-size scope amendment (WebKit `h1`) | Red phase recorded for every core, state and UI step (exceptions listed). Found by tests: 1 cross-browser rendering mismatch (WebKit `h1`, by the new parity test); 1 real a11y defect (tab contrast, by axe); 1 pre-existing a11y finding (Image select target, recorded). Mutation: 7 controller/store mutants detected after removing redundant guards. Test-authoring errors: 2 fixtures, 3 harness issues. Gate attempt 1: 1 pre-existing Firefox flake (1/90 on P8 and P9) | Heading-size amendment + golden lines; tab AA tokens; guard simplification; 4 tests settle the inspector before their baseline; 2 gate runs plus a P8 baseline A/B | AI wrote tests, implementation, E2E and diagnostics; human approved the plan, refinements, the failed-run requirement and the amendment | Review: independent FAIL (F1 High, F2 Medium, F3 Low, F4–F6 Info); follow-up PASS (R1 Low, R2–R3 Info). Remediation: F3 fixed test-first (2 red; mutation 2/2 detected); F1 test split then approved 15 s per-file timeout (repeat checks before it: 1/10 and 1/4 failed; after: 3/3 coverage runs and 1 full chain passed); F2 and R1 documentation only. Final gate: 1367/1367, 98.5% lines, E2E 291/291 (2 workers). Manual browser review passed. Time not measured |
 | P10 | | | 1 plan revision (D1–D11) before coding; human dispositions after the independent review (R1–R11) | During implementation: the F1 perf fix, stop the flake hunt at 90, rerun the gate. Follow-up: gate split, F6, F7 | Red phase for F1–F3 and F6; mutation checks for F1, F3 and F6 (4 mutants, all detected). Found by tests: 2 serious axe findings (F2, F4), 1 SPEC E10 defect (F3), 2 render-scope perf defects (F1, F6), 2 test races (F5 keyboard, F7 dialog animation) | 2 failed gates (perf under parallel load; Firefox flake); gate split; 1 passing follow-up gate; A/B and diagnostic runs | AI wrote tests, fixes, harnesses and diagnostics; human approved plan, fixes and dispositions | Independent review: BLOCKED (R1–R2 High). Follow-up gate EXIT 0. Open: Chromium NFR-1 Event Timing 64 ms (not verified). Time not measured |
-| P11 | | | | | | | | |
+| P11 | | | 1 plan (preflight + 5 decisions), approved before external actions | 4 decisions during execution: the build-cache exemption, the CI Playwright pin to 1.64.1, the limitations disposition, and the token scope (run by the human) | CI found 2 environment problems (build notice; upstream Firefox crash), both investigated from logs and traces before any change; deployed run found 2 more latency misses | 3 CI runs to green; 1 push blocked by token scope | AI wrote the workflow, scripts, config and docs, and ran the verifications; human approved decisions, authorized GitHub, set up Vercel | Time not measured |
 
 ## Open questions
 | # | Question | Raised | Proposed answer | Status |
@@ -1594,7 +1633,7 @@ Fill this in at the end of each phase. Leave a cell empty rather than estimating
 ## Known risks
 | ID | Risk | Impact | Mitigation / owner decision | Reassess |
 |---|---|---|---|---|
-| R1 | Local Playwright is pinned to 1.57.0 because macOS 13 has no newer browser builds. Its binaries are older (Chromium 143.0, Firefox 144.0) and WebKit build 2140 is **frozen** (no updates on macOS 13). | Local E2E may miss regressions that only show in current browsers, especially current Safari/WebKit. Local results are not sufficient evidence for NFR-6 "current versions". | Use the pinned version locally only. At P10, if the OS is unchanged, run the full E2E suite in Linux CI with supported current Playwright and browser versions, and treat that as the NFR-6 evidence. | P10 |
+| R1 | Local Playwright is pinned to 1.57.0 because macOS 13 has no newer browser builds. Its binaries are older (Chromium 143.0, Firefox 144.0) and WebKit build 2140 is **frozen** (no updates on macOS 13). | Local E2E may miss regressions that only show in current browsers, especially current Safari/WebKit. Local results are not sufficient evidence for NFR-6 "current versions". | Use the pinned version locally only. At P10, if the OS is unchanged, run the full E2E suite in Linux CI with supported current Playwright and browser versions, and treat that as the NFR-6 evidence. **P11:** done. CI runs Playwright 1.64.1 browsers on Linux (ADR-013); 1.65.x was blocked by an upstream Firefox crash. | When the OS is upgraded, or a fixed Playwright ships |
 | R2 | ESLint 9.39.5 is out of upstream support (npm deprecation notice). | No upstream security or bug fixes for the linter (dev-only tool; not shipped to users). | Pinned exactly; dev-time only. Move to ESLint 10 once the `eslint-config-next` plugin peer ranges allow it. | P10 |
 | R3 | `src/app/**` is excluded from unit coverage. | Logic placed in route files would escape the coverage thresholds. | Allowed only while `src/app` is thin framework wiring (AGENTS.md §7.11). Business logic must live in core, state, platform or features. Reviewed at every phase checkpoint. | Every phase |
 | R4 | TypeScript pinned to 6.0.x (7.x not supported by typescript-eslint). | Upgrading to TypeScript 7 is blocked. | Exact pin; recheck the typescript-eslint peer range at P10. | P10 |

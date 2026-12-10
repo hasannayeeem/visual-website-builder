@@ -2,7 +2,7 @@
 
 How the editor's interaction latency was measured, why property edits were slower than they needed to be, how that was fixed, and what is still open. All numbers come from recorded runs (December 2026). Full run logs and decisions are in [PLAN.md (P10)](../PLAN.md#p10--hardening-e2e-accessibility-performance-cross-browser).
 
-> **Summary.** Every property edit re-rendered all 19 field editors in the Properties panel. Narrowing the panel's and each field's store subscriptions cut the median **event-handler time** per keystroke from **13.6 ms to 4.3 ms** (about 68% less). Edit latency is still **not verified in Chromium**: its Event Timing for text edits is **64 ms** at p95, against an unchanged 50 ms target. The cause of that remaining delay is unknown, and it is recorded as an accepted limitation.
+> **Summary.** Every property edit re-rendered all 19 field editors in the Properties panel. Narrowing the panel's and each field's store subscriptions cut the median **event-handler time** per keystroke from **13.6 ms to 4.3 ms** (about 68% less). Edit latency is still **not verified in Chromium**: its Event Timing for text edits is **64 ms** at p95, against an unchanged 50 ms target. The cause of that remaining delay is unknown, and it is recorded as an accepted limitation. Phase 11 repeated the benchmark in Linux CI and against the production deployment (§7). Chromium still misses the target by Event Timing in both. The deployed run added two more misses: WebKit undo by the approximation and Firefox edits by Event Timing.
 
 ## 1. Objectives and method
 
@@ -116,4 +116,48 @@ Thresholds and assertions are unchanged, and every test belongs to exactly one s
 - **Chromium edit latency is not verified.** Text edits read **64 ms** p95 by Event Timing against the **unchanged 50 ms target**, while the approximation reads 40 ms. This is an accepted known limitation, not a pass.
 - **The remaining delay's root cause is unknown.** Handlers take about 3–5 ms, and no long animation frame (≥ 50 ms) overlaps the slow edits, so the time is spent after the main thread (compositor, raster or presentation). It appears only when text edits alternate with layout-changing padding edits. GPU/raster tracing is deferred.
 - **WebKit** supports neither Event Timing nor LCP. Its latency is checked by the approximation only, and its initial-load target is unverified. Its undo/redo margin is thin (44–46 ms).
-- **Local, pinned-browser measurements.** All numbers come from older pinned browser builds on one 8 GB development machine that was using a lot of swap, not from a deployed production environment. Run-to-run variance is large (Chromium edit approximation: 22–48 ms for the same code). The measurements are repeated in CI and on the deployment in the next phase.
+- **Environments differ, and so do the numbers.** §1–§5 come from older pinned browser builds on one 8 GB development machine that was using a lot of swap. Run-to-run variance is large (Chromium edit approximation: 22–48 ms for the same code). §7 adds Linux CI with newer browsers, and the production deployment measured from the same development machine. Each figure is a single run.
+- **Event Timing p95 is computed over the reported entries only** (those of 16 ms or more), the convention since P10. When only a few inputs are slow, this is a worst-case reading of those few. Over all 50 inputs, counting unreported ones as under 16 ms, the nearest-rank p95 is the 48th value. With 2 or fewer entries it is **under 16 ms** (Chromium undo and redo in the P11 local run, undo on the deployment). With 7 entries it falls among them, at 48 ms or more (Chromium undo in CI; Firefox edits on the deployment, 16 ms or more). The status keeps the conservative reading until the human decides otherwise.
+- **WebKit undo/redo has the thinnest margin.** The deployed run measured undo p95 at **55 ms** by the approximation, so the test failed (zero retries). The same build passed in CI (24 ms), and the local P10 runs read 44–46 ms.
+
+## 7. Phase 11: CI and deployed measurements
+
+The same `perf.spec.ts` run in two more environments: one worker, zero retries, unchanged thresholds, single runs. The latency figures measure the browser and the client machine. The deployment mainly changes initial load (NFR-3), because assets now come over the internet from Vercel's edge.
+
+| Environment | Where the browser ran | Playwright and browsers | App served from |
+|---|---|---|---|
+| **Local P10** (P10 final gate, 2026-12-11) | macOS 13, 8 GB | 1.57.0: Chromium 143, Firefox 144, WebKit build 2140 | `next start` on localhost |
+| **Local P11** (`npm run verify` with the P11 changes, 2026-12-11) | as Local P10 | as Local P10 | as Local P10 |
+| **CI** ([run 48631590213](https://github.com/hasannayeeem/visual-website-builder/actions/runs/48631590213), commit `282ff4d`) | GitHub-hosted `ubuntu-24.04` | 1.64.1: Chromium 156, Firefox 157, WebKit 27.2 | `next start` on the runner |
+| **Deployed** (2026-12-11, commit `282ff4d`) | macOS 13, 8 GB (the same machine as Local) | 1.57.0, as Local | `https://visual-website-builder-one.vercel.app` (Vercel, Hobby) |
+
+**Latency, p95 in ms: approximation / Event Timing** (in brackets: how many of the 50 inputs produced an Event Timing entry of 16 ms or more)
+
+| Measure | Local P10 | Local P11 | CI | Deployed |
+|---|---|---|---|---|
+| Chromium edit | 40.0 / **64** ❌ | 40.9 / **64** (25/50) ❌ | 37.4 / **56** (33/50) ❌ | 41.4 / **72** (27/50) ❌ |
+| Chromium undo | 14.9 / 32 | 30.1 / **56** (1/50) ❌\* | 30.3 / **64** (7/50) ❌ | 30.3 / **64** (2/50) ❌\* |
+| Chromium redo | 27.8 / 32 | 30.1 / **64** (1/50) ❌\* | 15.0 / 48 (50/50) | 30.1 / < 16 (0/50) |
+| Firefox edit | 11 / < 16 | 12 / 16 (1/50) | 12 / < 16 (0/50) | 23 / **80** (7/50) ❌ |
+| Firefox undo | 21 / 16 | 20 / 16 (31/50) | 15 / < 16 (0/50) | 18 / 16 (17/50) |
+| Firefox redo | 25 / 24 | 20 / 16 (35/50) | 16 / < 16 (0/50) | 19 / 16 (9/50) |
+| WebKit edit | 38 / unsupported | 38 / unsupported | 29 / 24 (42/50) | 39 / unsupported |
+| WebKit undo | 46 / unsupported | 45 / unsupported | 24 / 24 (34/50) | **55** ❌ / unsupported |
+| WebKit redo | 46 / unsupported | 45 / unsupported | 19 / 16 (23/50) | 45 / unsupported |
+
+\* Only 1 or 2 of the 50 inputs produced an Event Timing entry. The status follows the harness's conservative reading: p95 over the reported entries. Over all 50 inputs, where unreported inputs took under 16 ms, the p95 would be **under 16 ms**. See §6.
+
+**Initial load, LCP max over 10 cold loads in ms: empty storage / 200-node document** (target < 2,500)
+
+| Browser | Local P10 | Local P11 | CI | Deployed |
+|---|---|---|---|---|
+| Chromium | 280 / 392 | 280 / 392 | 288 / 400 | 964 / 1,224 |
+| Firefox | 326 / 529 | 324 / 493 | 312 / 523 | 1,573 / 1,614 |
+| WebKit | unsupported | unsupported | 67 / 102 | unsupported (FCP max 389 / 301) |
+
+**What this shows**
+- **Chromium edits miss the target everywhere by Event Timing (56–72 ms)**, while the approximation stays at 37–41 ms. The P10 finding holds on newer Chromium and on Linux, so it is not specific to the development machine.
+- **Undo/redo in Chromium** reads 56–64 ms by Event Timing in the P11 local run, in CI and on the deployment, but only a few inputs (1, 7 and 2 of 50) produced entries at all. The P10 local run read 32 ms. The finding is recorded, not explained, and it depends on how the p95 is read (§6).
+- **The deployed run's new misses** (Firefox edit Event Timing 80 ms over 7 entries; WebKit undo approximation 55 ms) both come from one run on the development machine. The same metrics were within target in CI and in the earlier local runs. They are recorded as measured, and the run was not repeated to get a pass.
+- **Initial load meets NFR-3 everywhere it is measurable.** It rises from about 0.4 s locally to 1.0–1.6 s from the deployment, which is expected once assets travel over the network. WebKit reports LCP only with the newer CI build.
+- **Bundle (the code a first visit downloads):** 1,492.8 KiB of JavaScript, 473.1 KiB gzip (level 9) in the local and CI builds. The deployed copy is 1,493.3 KiB, served with Brotli at 483.6 KiB. Vercel builds the app itself, so its chunk names differ from the local build. Method: `npm run bundle-size`, plus the sizes as served, fetched from the deployment.
