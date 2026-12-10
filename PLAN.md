@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Current phase | **P7 complete (approved and committed 2026-12-07). P8 — Secure HTML export not started; it needs plan approval.** |
-| Last updated | 2026-12-07 |
+| Current phase | **P9 — Inspector: completed and approved (human, 2026-12-10). Commit awaiting separate approval. P10 not started.** |
+| Last updated | 2026-12-10 |
 | Requirements / design | [PRD](./docs/PRD.md) · [SPEC](./docs/SPEC.md) · rules in [AGENTS.md](./AGENTS.md) |
 
 **Rules for this plan:**
@@ -28,7 +28,7 @@
 | P6 | Drag and drop | P5 | ✅ Done (approved 2026-12-07; commit `49c8851`) |
 | P7 | Responsive preview and preview mode | P5 | ✅ Done (approved 2026-12-07; commit `403b2dc`) |
 | P8 | Secure HTML export | P2 (core), P5 (UI trigger) | ✅ Done (approved 2026-12-08; local gate: `verify` chain with 2 E2E workers) |
-| P9 | Inspector | P2, P5, P8 (`safeUrl`) | ⬜ Not started |
+| P9 | Inspector | P2, P5, P8 (`safeUrl`) | ✅ Done (approved 2026-12-10; local gate: `verify` chain with 2 E2E workers) |
 | P10 | Hardening: E2E, a11y, performance, cross-browser | P5–P9 | ⬜ Not started |
 | P11 | Deployment and demonstration | P10 | ⬜ Not started |
 
@@ -1153,25 +1153,111 @@ Work approved by the human after the P7 closeout and before P8. It doesn't chang
 
 ## P9 — Inspector
 **Goal:** Rule-based a11y, SEO, design and security analysis behind the provider interface.
-**Delivers:** FR-21, FR-22, FR-23. **SPEC:** §12.
+**Delivers:** FR-21, FR-22, FR-23. **SPEC:** §12 (and §5.1, §10.3, §11.2 for the amendments below).
+
+**Approved decisions (human, 2026-12-10: plan, then refinements):**
+- **P9-D1:** the right panel holds "Properties" (default) and "Inspector (n)" tabs; `ui.inspectorOpen` is the active tab. The header is not touched.
+- **P9-D2 / D2′:** the inspector uses the heading sizes and weights that actually render, from one table, verified against computed styles in edit, preview and export in all three browsers.
+- **P9-D3 / D3′ / D3″:** `state/inspectorController.ts` (provider and debounce injected): 300 ms debounce, one `AbortController` per run, only the latest run may apply results or end `running`, failures handled, disposal safe; automatic runs only on a change of `history.present`.
+- **P9-D4:** `inspector` store slice with a store-side stale guard; no history effect.
+- **P9-D5 / D6:** rule interpretations (trimming, first heading, text-bearing nodes, inherited colour, unrounded comparison with truncated display, page issues not activatable); ids `<ruleId>:<nodeId|page>` and deterministic order.
+- **P9-D7 / D7′:** no user content in messages; native-button issues; focus stays on the activated issue and moves to the summary if that issue disappears; no live region.
+- **P9-D8 / D8′:** the 2-worker gate; no configuration, retry, timeout, threshold or assertion changes.
+- **Failed runs (human requirement, 2026-12-10):** a failed run, including a failed manual Run on an unchanged document, is never shown as current. Implemented as a `failed` flag in the inspector slice (SPEC §5.1).
+- **Scope amendment, heading sizes (human, 2026-12-10):** the D2′ parity test found that the frozen WebKit build renders every default `h1` at 21px (legacy "h1 inside `<section>` is 1.5em" rule), Chromium and Firefox at 28px. The human chose to state explicit h1–h6 sizes in the shared base stylesheet (`HEADING_FONT_SIZES_EM`, the current standard's values), so all three browsers render identically, and the inspector reads the same table. The P8 golden string gained exactly those six lines; SPEC §10.3, §11.2 and §12.3 were updated.
 
 **Tasks** (test-first for rules)
-- [ ] `Issue`, `Rule`, `InspectorProvider` types; `RuleBasedProvider`.
-- [ ] `contrast.ts` (WCAG luminance, alpha compositing, effective background) tested against reference pairs.
-- [ ] The rules in the SPEC §12.3 table, each with positive and negative tests.
-- [ ] Debounced execution (300 ms), `AbortSignal`, stale-result guard.
-- [ ] Store `inspector` slice (SPEC §5.1; moved here by P3-D1), with tests that inspector runs never create history entries.
-- [ ] `InspectorPanel`: grouped by severity; activating an issue selects the node and scrolls it into view.
-- [ ] Document the future LLM provider boundary in code comments only. **No LLM code, no key input.**
-- [ ] E2E: US-11; check for US-12 (no API-key UI or storage).
+- [x] `Issue` (Zod), `Rule`, `InspectorProvider` types; `createRuleBasedProvider`.
+- [x] `contrast.ts` (WCAG luminance, alpha compositing, effective background) tested against reference pairs.
+- [x] The rules in the SPEC §12.3 table, each with positive and negative tests.
+- [x] Debounced execution (300 ms), `AbortSignal`, stale-result guard.
+- [x] Store `inspector` slice (SPEC §5.1; moved here by P3-D1), with tests that inspector runs never create history entries.
+- [x] `InspectorPanel`: grouped by severity; activating an issue selects the node and scrolls it into view.
+- [x] Document the future LLM provider boundary in code comments only (`core/inspector/types.ts`). **No LLM code, no key input.**
+- [x] E2E: US-11; check for US-12 (no API-key UI or storage).
 
 **Acceptance criteria:** US-11 and US-12 pass; every rule has tests; inspector runs never touch history.
 
-**Verification:** `npm run verify`
+**Verification:** `npm run format:check && npm run lint && npm run typecheck && npm run test:coverage && npm run build && PW_SKIP_BUILD=1 npm run e2e -- --workers=2` (the approved P8 gate).
 
-**Evidence:** _not run_
+**Test-first record (red → green, 2026-12-10):**
 
-**Review checkpoint:** required.
+| Step | Red (before the implementation) | Green |
+|---|---|---|
+| `contrast` | module missing | 20/20 (after one test-fixture fix: `#0000` is not a schema colour) |
+| `rendering` | — written together with `contrast`, which needs it (exception) | 12/12 |
+| Base stylesheet heading sizes (amendment) | 7 failed (6 stylesheet, 1 golden) | core 951/951 |
+| Rules (12) | module missing | 69/69 in `core/inspector`, first run |
+| Provider | module missing | 78/78 |
+| Store slice | 7 failed, then 4 (my fixture broke coalescing) | 113/113 in `state` |
+| Controller | module missing | 129/129 |
+| Panel and tabs | 14 failed | 14/14 (after 3 harness fixes, below) |
+| E2E rendering parity | WebKit: `edit/preview/export hl1 font-size: 21px, expected 28px` | 6/6 after the amendment |
+
+- **Exceptions to test-first:** `rendering.ts` (above); the US-12 source scan and the E2E specs were written after the code they test. The source scan was shown to fail on a planted `process.env.NEXT_PUBLIC_API_KEY` line (3 checks failed; file restored, no diff).
+- **Mutation check (controller, disposable copies):** removing the store stale guard (2 failed), not setting `failed` (4), not marking a pending run as running (1), scheduling on any store change (7). The first version had three mutually redundant guards (run id, abort flag, disposed flag); each mutant survived alone, so the guard was simplified to one identity check (`current === controller`). Afterwards: guard always true (4 failed), dispose keeping `current` (1), no abort of the previous run (1).
+- **Harness fixes, no assertion weakened:** an un-awaited async `act` in the panel test setup; `requestAnimationFrame` not faked by default in Vitest 5 (faked explicitly in that file); `@testing-library/user-event` hangs under fake timers, so Enter/Space activation is asserted in the E2E keyboard test and the component test asserts native `<button type="button">` semantics.
+
+**Evidence**
+| Check | Result |
+|---|---|
+| Rendering parity (`inspector-rendering.spec.ts`) | Every heading level at default size, px and rem sizes, explicit weights, inherited text colour, node and Section backgrounds: computed `font-size` (±0.01px), `font-weight`, `color` and `background-color` equal the inspector's values in edit, preview and export, in all three browsers. Before the amendment the only mismatch was WebKit's default `h1` (21px). |
+| Inspector E2E (`inspector.spec.ts`, 6 tests) and parity, with `a11y-smoke` | 72/72 (3 repeats × 3 browsers × 8 tests) |
+| Contrast references | Computed independently in a throwaway script (WCAG 2.x formula) before being written into tests: #767676/#fff 4.542, #777777/#fff 4.478, #959595 2.995, #949494 3.033, #fff/#0958d9 6.159, page text #000000e0 on white 16.483 |
+| Accessibility | The new tabs failed axe colour contrast (AntD selected blue #1677ff, 4.1:1); fixed with Tabs tokens (#0958d9, 6.2:1), as for the P7 header. Inspector panel: no serious or critical violations. |
+| Unit and component (gates 1 and 3) | 1365/1365 in 65 files (+125, +8 files); 97.15% statements, 91.31% branches, 97.08% functions, 98.5% lines; `core/inspector` 100% lines, 86.76% branches. Thresholds unchanged. |
+| Format, lint, typecheck, build | pass |
+| Dependencies, lockfile, configuration | unchanged against `a61f769` (package.json, lockfile, Vitest, Playwright, ESLint, TypeScript, Next) |
+| Full verification, attempt 1 (2 workers) | **exit 1.** Everything passed except one E2E test: 290/291. Firefox `import-export.spec.ts` "a valid file is imported after confirmation…": the confirmation dialog stayed open with "Import" focused; the click was lost. |
+| Diagnosis of attempt 1 | Not a P9 regression. That spec alone, Firefox, 30 repeats, 2 workers: **1/90 failed on this tree and 1/90 on `a61f769`** (P8, extracted with `git archive` to the scratchpad, built separately, port 3200), with the same snapshot (dialog open, "Import" focused). A pre-existing intermittent failure, root cause not investigated (out of P9 scope; candidate: a click during the AntD modal's opening animation). No test or code was changed for it. |
+| Full verification, attempt 2 (2 workers) | **exit 1**, at the unit stage: 1364/1365. My own `InspectorPanel` test "activating an issue … scrolls it into view" found no `scrollIntoView` call (it had also failed once in an earlier full component run). |
+| Fix after attempt 2 | Activation queued the scroll in `requestAnimationFrame`, and under load the faked frame had sometimes not run when the test asserted (why it did not fire is unconfirmed). The frame was unnecessary: the node's canvas element exists whether or not it is selected, so the panel now scrolls synchronously after `select`, and the test no longer fakes or advances frames. Assertions unchanged. Afterwards: 31 full `vitest --coverage` runs, 1 failed early (output not captured, so the test is unknown), then 26 consecutive passes (the last 20 logged). **This overstated stability:** the independent review saw 2 failures in 3 runs on the same tree (finding F1). |
+| Full verification, attempt 3 (2 workers, 2026-12-10) | **exit 0** (one run; the independent review could not reproduce it reliably, below). Command as above (2 E2E workers, command-line override only; no `next dev` running). Format, lint and typecheck pass; 1365/1365 unit and component tests in 65 files; 97.15% statements, 91.31% branches, 97.08% functions, 98.5% lines (`core/inspector` 100% lines, `state` 100% lines); build compiled; E2E **291/291** (97 per browser, 0 flaky, 0 retries). |
+
+**Deviations:**
+- The heading-size scope amendment (approved), including six new lines in the P8 golden string and the existing base-stylesheet rule-list assertion extended by six entries.
+- The `failed` field in the inspector slice (required by the human; SPEC §5.1 updated).
+- The right panel's landmark name follows the active tab ("Properties" or "Inspector") instead of D1's "Properties and inspector". Result: **no** existing assertion on the panel's name changed.
+- Four existing component tests (`PersistenceBanners.test.tsx` ×3, `Toolbar.test.tsx` ×1) assert that an action leaves the whole store state identical. The background inspector now updates its slice after load and edits, so these tests call a new harness helper, `settleInspector()`, before capturing their baseline. Their assertions are unchanged.
+- WebKit E2E specifics: a mouse click does not focus a button on macOS WebKit, so the pointer test asserts focus is not moved into the canvas, and the keyboard test uses Option+Tab on WebKit (Safari's Tab skips buttons by default).
+- The inspector axe test is scoped to the right panel: the canvas holds a deliberately low-contrast fixture.
+
+**Findings for later (not fixed in P9):**
+- **Pre-existing a11y finding:** axe reports `label-content-name-mismatch` on an Image's canvas select target when the image has no alt text (`aria-label="Image: (empty)"` vs its visible placeholder text). Not seen before because no earlier axe fixture had an Image. Candidate for P10 (NFR-4).
+- **Pre-existing intermittent E2E failure:** the Firefox JSON-import confirmation click (above), about 1 in 90 runs on both P8 and P9.
+
+**Independent P9 review (`/phase-review 9`, fresh session, human-run, 2026-12-10).** Verdict **FAIL**.
+
+| ID | Severity | Finding | Remediation (human-approved scope, 2026-12-10) |
+|---|---|---|---|
+| F1 | High | `npm run test:coverage` failed in 2 of 3 review runs: under full-suite load, full-editor tests in `InspectorPanel.test.tsx` exceeded Vitest's 5 s timeout, and later tests in the file then failed. | **Option A (smaller trees), then the approved per-file timeout.** See below. |
+| F2 | Medium | The PLAN evidence overstated the stability of the unit gate. | Corrected in this table and the evidence rows above. |
+| F3 | Low | `schedule()` did not supersede the in-flight run: while a debounced run was pending, the old run could still report a failure (`running: false`), or end the run on success if the document had returned to the same reference (edit, undo). | **Fixed, test-first.** Two regression tests failed first (2 red), then `schedule()` aborts and clears the in-flight run (131/131 in `state`). Mutation check: without clearing, 2 tests fail; without aborting, 1 fails. Stale guard, cancellation, manual Run and undo/redo isolation tests unchanged and passing. |
+| F4–F6 | Info | Justified lint suppression; `features/inspector` branch coverage 84%; deviations recorded. | No action |
+
+**F1 remediation record (2026-12-10):**
+- **Change:** 10 of the 14 tests now render only `InspectorPanel` inside the real `EditorProvider` (store, persistence, inspector controller, rule-based provider, StrictMode). The 4 tests that need the editor keep the full layout: tabs and count (now also the "(0)" count, moved from the empty-state test), tab switching and landmark name, activation with a real canvas scroll, and preview. No assertion was removed or weakened; no timeout, retry or configuration changed. Isolated: panel-only tests take about 25 ms each instead of about 200 ms.
+- **Bounded repeat check: failed.** 10 logged `npm run test:coverage` runs: 9 passed (1367/1367), run 10 failed (14/14 tests of the file). In 4 further profiling runs (`--reporter=json`, command line only), 1 failed the same way.
+- **Diagnosis:** the first full-editor test of the file timed out (5254 ms, then 5186 ms). The rest of the file then failed within milliseconds, because the timed-out test's `act` was still pending; that cascade is a consequence, not a second cause. The profiling runs show the same cold-start cost in **existing** full-editor component tests: `EditorDndProvider.test.tsx` 7739 ms, `preview.test.tsx` 5472 ms, `EditorShell.test.tsx` 2741–3171 ms. Those files pass only because they set `vi.setConfig({ testTimeout: 15_000 })` (P6/P7). `InspectorPanel.test.tsx` uses the default 5 s.
+- The full verification chain was not run at that point, as instructed when verification fails.
+- **Approved deviation (human, 2026-12-10):** `InspectorPanel.test.tsx` adopts the existing full-editor convention `vi.setConfig({ testTimeout: 15_000 })` (as in `EditorDndProvider.test.tsx` and `preview.test.tsx`), for this file only. Global configuration, retries, thresholds, assertions, StrictMode and the drag-and-drop wrapper are unchanged.
+- **After the timeout change:** 3 consecutive `npm run test:coverage` runs, each **exit 0**, 1367/1367 in 65 files, 97.15% statements, 91.37% branches, 97.08% functions, 98.5% lines.
+- **Full verification (2 workers, once, 2026-12-10): exit 0.** Format, lint and typecheck pass; 1367/1367 unit and component tests in 65 files; same coverage (`core/inspector` 100% lines); build compiled; E2E **291/291** (0 flaky, 0 retries). Configuration and dependencies unchanged against `a61f769`.
+- **Limitations:** these are passing runs, not a stability guarantee. Over the whole P9 history the unit gate has failed intermittently under load (attempt 2, the review's 2 of 3, the 1 of 10 and 1 of 4 above); the cold-start cost remains and the 15 s budget is headroom, not a fix. The default-worker E2E instability (P8 F1) and the pre-existing Firefox import flake (about 1 in 90) remain unresolved.
+
+**Independent follow-up review (`/phase-review 9`, fresh session, human-run, 2026-12-10).** Verdict **PASS**. F1 (4 full-layout and 10 panel-only tests; the 15 s timeout in `InspectorPanel.test.tsx` only), F2 (documentation) and F3 (`schedule()` supersedes the in-flight run, regression tests at `inspectorController.test.ts:256` and `:275`) verified. No assertion, integration test, global threshold, dependency or configuration was weakened or changed. The approved chain ran once on the current tree, as two calls because a zsh-incompatible exit check in the reviewer's script stopped it after the unit stage (no stage repeated, none failed): format, lint and typecheck pass; 1367/1367 in 65 files; 97.15% statements, 91.37% branches, 97.08% functions, 98.5% lines; build exit 0; E2E (2 workers) **291/291**, exit 0. The earlier failure counts and mutation checks were not reproduced by the reviewer (historical claims).
+
+| ID | Severity | Finding | Resolution (human-approved, 2026-12-10) |
+|---|---|---|---|
+| R1 | Low | SPEC §12.2 said only that *starting* a run aborts the previous one, not that scheduling a run (the F3 behaviour) already supersedes the in-flight run. | **Resolved, documentation only:** SPEC §12.2 "Runs race safely" now uses the reviewer's wording. No implementation, test, acceptance criterion, dependency or configuration changed; tests were not rerun for this edit. |
+| R2 | Info | The 15 s budget is headroom; one passing run is not a stability guarantee. | No action (recorded under Limitations). |
+| R3 | Info | The justified `react-hooks/set-state-in-effect` suppression in `EditorProvider.tsx` (F4). | No action. |
+
+**Manual browser review (human, 2026-12-10):** passed.
+
+**Final approval (human, 2026-12-10):** Phase 9 approved. This includes P9-D1 to D8 and the refinements (D2′, D3′, D3″, D7′, D8′), the failed-manual-Run requirement, the heading-size amendment (SPEC §10.3), the F1–F3 remediation with the per-file 15 s timeout in `InspectorPanel.test.tsx`, and the R1 SPEC wording. Still open: the limitations above (unit-gate headroom, default-worker E2E instability, the Firefox import flake), the pre-existing Image select-target axe finding (P10 candidate), and the earlier deferrals (E1, P8 F4/N3, P7 F4/F5).
+
+**Review checkpoint:** done. Independent review FAIL, remediation, follow-up review PASS (R1 resolved), manual browser review passed, human approval 2026-12-10. The commit needs separate approval.
 
 ---
 
@@ -1275,7 +1361,7 @@ Fill this in at the end of each phase. Leave a cell empty rather than estimating
 | P6 | | | 2 plan revisions (P6-D1 to D6, then 7 refinements → D7, D8), approved before coding | 0 during implementation (awaiting review) | Red phase confirmed in the 3 test-first cycles. Found by runs: 1 type error (dnd-kit listener typing), 1 jsdom gap (`scrollIntoView`), 1 unit timeout under parallel coverage load, 3 persistence E2E × 3 browsers broken by dnd-kit's extra `role="status"` region (ambiguous test query, not a product defect). A SPEC re-check found the activation distance (5 → 6 px) and 3 stale SPEC §8 statements | Test helper scoped to the footer; 2 extra `verify` runs | AI wrote tests, implementation and E2E; human approved the plan, decisions and refinements | All 12 new E2E passed on Chromium on the first run. Time not measured |
 | P7 | | | 2 plan revisions (P7-D1 to D8; revision 2 after 5 review points) + 1 clarification (breakpoint kept on exit), all before coding | 2 manual review rounds: round 1, 4 layout defects reported (3 had one root cause: fixed AntD header height; 1 was the Next.js dev indicator); round 2, compact toolbar requested; round 3, auto-fit requested (reverses P7-D2's no-transform rule) | Red phase confirmed in all three test-first cycles. Missed by AI: the automated suite asserted controls via roles, never their on-screen geometry, so a clipped toolbar passed 165 E2E tests. Found during implementation: CSS forbids pseudo-elements inside `:where()` (design correction); `Segmented` a11y (fallback used); 3 E2E test-authoring issues (hidden AntD radio inputs, keyboard-drag listener timing, library source outside the work area) and 1 wrong overflow example (300 px padding still wrapped) | Review fixes: round 1 two style/config lines + 24 E2E geometry tests; round 2 compact toolbar (`HeaderBar`, icon-only actions, device icons, header-scoped AA contrast tokens) + 5 unit / 6 E2E tests; 6 full `verify` runs (2 failed: one real contrast defect, one load-induced flake from my concurrent server); round 3 auto-fit: 1 helper, 2 components changed, 11 unit / 54 E2E tests, 3 approved assertion changes | AI wrote tests, implementation and E2E; human approved the plan, decisions, clarification, three review rounds and the final result | Time not measured |
 | P8 | | | 1 plan + refinements (P8-D1 to D8, approved before coding); 1 decision during implementation (the "Export" menu) | 0 during implementation; 1 manual review defect (Button stretched in export and preview), fixed test-first | Red phase recorded for every core and UI step (security corpus and E2E written after the code). Mutation: 9/9 detected (8 by the security suite, 1 by the escape unit tests). Test-authoring errors found by first runs: 5 (doctype check, stylesheet slice, download extension, Undo precondition, Firefox request events). Gate: 15 header-layout failures (led to the "Export" menu). Review: independent PASS (F1–F5, no Critical/High); follow-up PASS (N1–N3, Low) | "Export" menu; Button `fit-content` fix + golden line + SPEC §11.2 row; 4 full verification runs (2 failed at default workers: layout, then intermittent timeouts; 2 passed with 2 workers) plus diagnostic stress and A/B runs | AI wrote tests, implementation, E2E and diagnostics; human approved the plan, decisions, the menu, the 2-worker gate, and found the Button regression | Default-worker E2E instability unresolved (root cause unproven). Time not measured |
-| P9 | | | | | | | | |
+| P9 | | | 1 plan + 1 refinement round (D1–D8, then D2′, D3′, D3″, D7′, D8′), all before coding; 1 requirement during implementation (failed manual Run) | 1 decision during implementation: the heading-size scope amendment (WebKit `h1`) | Red phase recorded for every core, state and UI step (exceptions listed). Found by tests: 1 cross-browser rendering mismatch (WebKit `h1`, by the new parity test); 1 real a11y defect (tab contrast, by axe); 1 pre-existing a11y finding (Image select target, recorded). Mutation: 7 controller/store mutants detected after removing redundant guards. Test-authoring errors: 2 fixtures, 3 harness issues. Gate attempt 1: 1 pre-existing Firefox flake (1/90 on P8 and P9) | Heading-size amendment + golden lines; tab AA tokens; guard simplification; 4 tests settle the inspector before their baseline; 2 gate runs plus a P8 baseline A/B | AI wrote tests, implementation, E2E and diagnostics; human approved the plan, refinements, the failed-run requirement and the amendment | Review: independent FAIL (F1 High, F2 Medium, F3 Low, F4–F6 Info); follow-up PASS (R1 Low, R2–R3 Info). Remediation: F3 fixed test-first (2 red; mutation 2/2 detected); F1 test split then approved 15 s per-file timeout (repeat checks before it: 1/10 and 1/4 failed; after: 3/3 coverage runs and 1 full chain passed); F2 and R1 documentation only. Final gate: 1367/1367, 98.5% lines, E2E 291/291 (2 workers). Manual browser review passed. Time not measured |
 | P10 | | | | | | | | |
 | P11 | | | | | | | | |
 

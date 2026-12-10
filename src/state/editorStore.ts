@@ -8,6 +8,7 @@ import {
   type History,
 } from '@/core/history/history';
 import type { Clock, IdGenerator } from '@/core/ids';
+import type { Issue } from '@/core/inspector/types';
 import { createEmptyDocument } from '@/core/model/factory';
 import { checkInvariants } from '@/core/model/invariants';
 import type { Created, OperationResult } from '@/core/model/operations';
@@ -18,7 +19,8 @@ import type { PersistenceError } from '@/core/persistence/errors';
 import type { PersistenceNotice, PersistenceStatus } from '@/core/persistence/startup';
 
 /**
- * Editor store (SPEC §5). Slices: history, selection, ui (P3-D1) and persistence (P4).
+ * Editor store (SPEC §5). Slices: history, selection, ui (P3-D1), persistence (P4) and
+ * inspector (P9).
  * All domain logic lives in pure core modules; the store only sequences them.
  */
 
@@ -28,6 +30,18 @@ export type PersistenceState = {
   readonly error: PersistenceError | null;
   readonly externalChange: boolean;
   readonly notice: PersistenceNotice | null;
+};
+
+/**
+ * Inspector slice (SPEC §5.1, P9-D4). Never part of undo/redo history (SPEC §6.2).
+ * `forDocument` is the document the issues were computed for; `failed` marks that the latest run
+ * failed, so its (kept) issues are never presented as current.
+ */
+export type InspectorState = {
+  readonly issues: readonly Issue[];
+  readonly running: boolean;
+  readonly forDocument: PageDocument | null;
+  readonly failed: boolean;
 };
 
 export type Breakpoint = 'desktop' | 'tablet' | 'mobile';
@@ -50,6 +64,7 @@ export type EditorState = {
     readonly inspectorOpen: boolean;
   };
   readonly persistence: PersistenceState;
+  readonly inspector: InspectorState;
 
   /** The single entry point for user-initiated document edits (SPEC §5.2). */
   applyEdit<T extends PageDocument | Created>(
@@ -69,6 +84,12 @@ export type EditorState = {
   resetDocument(): void;
   /** Updates only the persistence slice; never touches history (SPEC §9.5). */
   setPersistence(patch: Partial<PersistenceState>): void;
+  /** Inspector actions: they update only the inspector slice (SPEC §6.2). */
+  setInspectorRunning(running: boolean): void;
+  /** Applies results only if `forDocument` is the current document (stale guard, SPEC §12.2). */
+  applyInspectorResult(issues: readonly Issue[], forDocument: PageDocument): void;
+  /** The latest run failed: ends it and keeps the previous issues, marked as not current. */
+  inspectionFailed(): void;
 };
 
 /** Injected dependencies (P3-D4); production implementations are provided in P5. */
@@ -135,6 +156,7 @@ export function createEditorStore(options: EditorStoreOptions): EditorStore {
       selection: { selectedId: null },
       ui: { breakpoint: 'desktop', mode: 'edit', inspectorOpen: false },
       persistence: { status: 'idle', error: null, externalChange: false, notice: null },
+      inspector: { issues: [], running: false, forDocument: null, failed: false },
 
       applyEdit(operation, editOptions) {
         const state = get();
@@ -197,6 +219,21 @@ export function createEditorStore(options: EditorStoreOptions): EditorStore {
           (key) => patch[key] !== persistence[key],
         );
         if (changed) set({ persistence: { ...persistence, ...patch } });
+      },
+
+      setInspectorRunning(running) {
+        const { inspector } = get();
+        if (inspector.running !== running) set({ inspector: { ...inspector, running } });
+      },
+
+      applyInspectorResult(issues, forDocument) {
+        if (forDocument !== get().history.present) return;
+        set({ inspector: { issues, running: false, forDocument, failed: false } });
+      },
+
+      inspectionFailed() {
+        const { inspector } = get();
+        set({ inspector: { ...inspector, running: false, failed: true } });
       },
     };
   });

@@ -13,6 +13,14 @@ const SCOPE = /^(\.[a-z][a-z0-9-]*|body)$/;
 
 const HEADINGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
 
+/**
+ * Heading sizes, in em of the page font size: the current HTML standard's defaults, stated
+ * explicitly (P9, human decision 2026-12-10). Left to the browser, a legacy rule that some engines
+ * still apply ("h1 inside <section> is 1.5em", seen in our frozen WebKit) made an h1 render at
+ * 21px there and 28px elsewhere. The inspector reads this same table (SPEC §12.3).
+ */
+export const HEADING_FONT_SIZES_EM = { 1: 2, 2: 1.5, 3: 1.17, 4: 1, 5: 0.83, 6: 0.67 } as const;
+
 export function baseStylesheet(scope: string): string {
   if (!SCOPE.test(scope)) {
     // A fixed, internal argument: an invalid scope is a programmer error.
@@ -28,5 +36,9 @@ export function baseStylesheet(scope: string): string {
     `:where(${scope} img) { max-width: 100%; height: auto; }`,
     // Headings and paragraphs only (not inherited from the scope), so editor chrome is untouched.
     `:where(${text.join(', ')}) { overflow-wrap: break-word; }`,
+    ...HEADINGS.map(
+      (heading, index) =>
+        `:where(${scope} ${heading}) { font-size: ${HEADING_FONT_SIZES_EM[(index + 1) as keyof typeof HEADING_FONT_SIZES_EM]}em; }`,
+    ),
   ].join('\n');
 }

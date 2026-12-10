@@ -9,7 +9,7 @@ import type { EditorStore } from '@/state/editorStore';
 import { useEditorStore } from './EditorProvider';
 import { ImportExportButtons } from '../persistence/ImportExportButtons';
 import { StatusBar } from './StatusBar';
-import { renderEditor } from './testing/renderEditor';
+import { renderEditor, settleInspector } from './testing/renderEditor';
 import { Toolbar } from './Toolbar';
 
 const doc = buildDoc([{ id: 's1', children: [{ id: 'h1', type: 'heading' }] }]);
@@ -79,6 +79,7 @@ describe('Toolbar', () => {
       const { storage } = setup();
       editTitle();
       act(() => store!.getState().select('h1'));
+      await settleInspector(); // 300 ms: the total stays inside the 800 ms autosave debounce
       const before = store!.getState();
       const log = [...storage.log];
       await openReset();

@@ -2,7 +2,7 @@
 
 A browser-based visual editor for composing single-page websites, built with Next.js, TypeScript and a framework-independent core, and engineered phase by phase with a documented, human-reviewed AI-assisted workflow.
 
-> **Status: work in progress.** Phases P0–P8 of 11 are complete and reviewed. The inspector (P9), hardening (P10) and deployment (P11) are **not implemented yet**. See [Roadmap](#roadmap).
+> **Status: work in progress.** Phases P0–P9 of 11 are complete and reviewed. Hardening (P10) and deployment (P11) are **not implemented yet**. See [Roadmap](#roadmap).
 
 ![Editor with a selected heading and its properties](docs/screenshots/editor.png)
 
@@ -22,7 +22,7 @@ A browser-based visual editor for composing single-page websites, built with Nex
 
 ## Features
 
-| Area | Implemented (P0–P8) |
+| Area | Implemented (P0–P9) |
 |---|---|
 | Components | Heading, Text, Image, Button and Section. Sections sit at the root; leaves sit inside Sections (no nesting), enforced by a single placement rule. |
 | Editing | Add by click or drag, select, edit, delete, duplicate, reorder, and move leaves between Sections. Move up/down buttons as a non-drag alternative. |
@@ -32,8 +32,9 @@ A browser-based visual editor for composing single-page websites, built with Nex
 | Persistence | Autosave to `localStorage` with a visible status; restore through a validation pipeline; recovery when stored data is invalid, too new or unavailable (the original is never overwritten without consent); multi-tab conflict handling; JSON import/export; reset. |
 | Responsive preview | Desktop (1280 px), Tablet (768 px) and Mobile (375 px) frame widths; the frame is scaled down to fit the window, never up; a read-only preview mode without editor chrome. |
 | HTML export | "Export" → "Export HTML" downloads one standalone `.html` file: one embedded stylesheet, no scripts or event handlers, deterministic output, and styles shared with the canvas. Text and attributes are escaped for their context, and links and image sources must pass a URL allowlist (unsafe links become plain text; unsafe images are left out). Tested against a corpus of attack payloads in every user-controlled field. Remote images still load from their URLs. |
+| Inspector | An "Inspector (n)" tab beside Properties lists accessibility, SEO, design and security issues from 12 rules (image alt text, button labels, WCAG AA contrast, heading order, one `h1`, page title and description, unsafe URLs, buttons without links, empty Sections, small fonts, too many font families), grouped by severity. It re-runs automatically 300 ms after each edit, or on demand; activating an issue selects and scrolls to its component. Messages never repeat user content; no data leaves the browser. |
 
-**Planned, not implemented:** a rule-based accessibility, SEO and design inspector (P9); performance measurement and a keyboard-only end-to-end journey (P10); deployment (P11). The project contains **no AI features**: "AI-assisted" describes how it was built. A future language-model provider is specified as an interface only, to run server-side.
+**Planned, not implemented:** performance measurement and a keyboard-only end-to-end journey (P10); deployment (P11). The project contains **no AI features**: "AI-assisted" describes how it was built. The inspector is rule-based; a future language-model provider is specified as an interface only, to run server-side.
 
 ## Screenshots
 
@@ -132,13 +133,13 @@ No environment variables, accounts or network services are needed. Everything ru
 
 ## Testing and quality
 
-Results of the last full verification (2026-12-08, Phase 8 after the Button fix; the approved P8 gate). It ran the `npm run verify` chain with 2 Playwright workers, because the default parallelism timed out intermittently on the development machine:
+Results of the last full verification (2026-12-10, Phase 9 after the review remediation; the approved gate). It ran the `npm run verify` chain with 2 Playwright workers, because the default parallelism timed out intermittently on the development machine:
 
 | Check | Result |
 |---|---|
-| Unit and component tests | **1240 passed** in 57 files (core 30, features 17, platform 6, state 4) |
-| End-to-end tests | **270 passed:** 90 tests × Chromium, Firefox and WebKit |
-| Coverage, overall | 98.42% lines · 91.54% branches · 97.31% statements |
+| Unit and component tests | **1367 passed** in 65 files (core 35, features 18, platform 6, state 6) |
+| End-to-end tests | **291 passed:** 97 tests × Chromium, Firefox and WebKit |
+| Coverage, overall | 98.5% lines · 91.37% branches · 97.15% statements |
 | Coverage thresholds (enforced) | `core/**` ≥ 90% lines and ≥ 85% branches; overall ≥ 75% lines |
 | Types, lint, formatting | 0 errors, 0 warnings, Prettier-clean |
 
@@ -148,9 +149,10 @@ Results of the last full verification (2026-12-08, Phase 8 after the Button fix;
 - **Drag and drop:** pointer and keyboard drags, rejected drops, and drags at fractional canvas scales.
 - **Accessibility:** axe scans of the editor and preview mode (no serious or critical violations); controls tested through roles and labels.
 - **Layout:** controls asserted visible, unclipped and not covered at 1920, 1440, 1280 and 1024 px window widths.
+- **Inspector:** positive, negative and boundary tests for every rule; contrast reference values computed independently; race tests for debounced, aborted, stale and failed runs; computed-style parity of the inspector's font assumptions in edit, preview and export across all three browsers; inspector runs never enter undo history.
 - **Regression tests:** every bug fix adds a regression test; for the Phase 7 fixes, each new test was confirmed to fail without its fix.
 
-**Not yet verified** (scheduled for P8–P10, as defined in the [PRD](docs/PRD.md#4-non-functional-requirements)): performance targets (edit and undo latency, initial load), the full keyboard-only journey, export security against an attack-payload corpus, and the "no network requests" assertion. Until measured, they are recorded as "not yet verified", not as passing.
+**Not yet verified** (scheduled for P10, as defined in the [PRD](docs/PRD.md#4-non-functional-requirements)): performance targets (edit and undo latency, initial load), the full keyboard-only journey, and the "no network requests" assertion. Until measured, they are recorded as "not yet verified", not as passing.
 
 ## How it was built
 
@@ -194,12 +196,12 @@ Each round followed the same loop: reproduce, plan, approve, test first, fix, fu
 |---|---|---|
 | P0–P7 | Documentation, tooling, core model, history, persistence, editor UI, drag and drop, responsive preview | ✅ Done |
 | P8 | Secure standalone HTML export: escaping per context, URL allowlist, validated CSS, no scripts, attack-payload test corpus | ✅ Done |
-| P9 | Rule-based inspector for accessibility, SEO and design issues; provider interface for a future server-side model | ⬜ Not started |
+| P9 | Rule-based inspector for accessibility, SEO, design and security issues; provider interface for a future server-side model | ✅ Done |
 | P10 | Hardening: performance measurement, keyboard-only journey, cross-browser and accessibility sweep | ⬜ Not started |
 | P11 | Deployment and demonstration | ⬜ Not started |
 
 ## Known limitations
-- **No inspector yet** (P9).
+- **The inspector is rule-based only.** It checks the 12 specified rules, not every WCAG criterion; a language-model provider is an interface, not implemented.
 - **Button width is not configurable.** A Button is always as wide as its label (a deferred enhancement).
 - **Local E2E runs use 2 workers.** On the development machine (macOS 13, older browser builds) the default parallelism times out intermittently; the cause is unproven.
 - **Breakpoints are preview widths, not responsive styles.** Every property applies at all widths; layouts adapt through wrapping rows and fluid images. Per-breakpoint overrides are out of scope for the MVP.

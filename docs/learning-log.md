@@ -675,6 +675,38 @@ Fix (approved, test-only):
 - **Helped:** turning SPEC §11 tables into tests; the corpus × field matrix; the mutation script; the parity probe.
 - **Misled:** I first assumed the header could take another button. I also wrote several assertions with harness bugs, all caught on the first run.
 
+### P9 — Inspector (2026-12-10)
+**Built:**
+- **Core:** `Issue` (Zod) and the `InspectorProvider` interface, with the future LLM boundary documented in comments only; `contrast.ts`; `rendering.ts`; the 12 SPEC §12.3 rules; `createRuleBasedProvider`.
+- **State:** the `inspector` slice with a store-side stale guard and a `failed` flag; `inspectorController.ts` (debounce, abort, race rules, disposal).
+- **UI:** "Properties" and "Inspector (n)" tabs in the right panel; issues grouped by severity; activation selects and scrolls.
+
+**Decisions:**
+- P9-D1 to D8 and the refinements (D2′, D3′, D3″, D7′, D8′) were approved before coding.
+- During implementation: the human required that a failed manual Run never looks current (the `failed` flag), and chose to fix heading sizes in the shared base stylesheet after the parity test found the WebKit `h1` difference.
+
+**Surprises and lessons:**
+- **Check rendering assumptions in real browsers before building on them.** The plan assumed browser-default heading sizes. The parity test, written before the rules, showed that our frozen WebKit still applies the legacy "h1 inside `<section>`" rule, so a default `h1` was 21px there and 28px elsewhere, in all three views. That was a cross-browser rendering difference in the product, not only an inspector input. The fix made one table the source for both rendering and analysis.
+- **Redundant guards hide untested code.** The controller first checked run id, abort flag and disposal. A mutation check showed each could be removed with every test still green, because each covered for the others. One identity check (`current === controller`) is simpler, and each of its mutants is now detected.
+- **Background work breaks "nothing changed" tests.** Four existing tests compare the whole store state by identity. The inspector legitimately updates its own slice in the background, so those tests now let it settle before taking their baseline; their assertions are unchanged.
+- **WebKit on macOS has its own keyboard and focus model:** a click does not focus a button, and Tab skips buttons unless the user enables it (Option+Tab otherwise). The E2E tests now encode the platform's real behaviour instead of assuming Chromium's.
+- **Avoid timing the test has to reproduce.** One of my panel tests failed twice under coverage load: activation scrolled in a `requestAnimationFrame`. The frame bought nothing, because the node's element already exists before selection. Scrolling synchronously removed the timing from both product and test.
+- **A failing gate is not automatically your regression.** Gate attempt 1 failed once in an unchanged Firefox import test. Running the same 30 repeats on the P8 commit, built from a `git archive` copy, gave the same 1/90 rate and the same snapshot, so P9 did not cause it. It is recorded as a pre-existing flake; nothing was changed to hide it.
+
+**AI assistance:**
+- **Helped:** turning the rule table into boundary tests; independent contrast references (computed by script, not recalled); the race-condition test matrix; the baseline A/B.
+- **Verification:** the 2-worker gate passed once, on attempt 3 (exit 0; 1365/1365; 98.5% lines; E2E 291/291). Attempt 1 failed on a pre-existing Firefox flake; attempt 2 failed on my rAF-timed panel test.
+- **Independent review: FAIL (2026-12-10).** The unit gate failed in 2 of 3 review runs (F1). My "26 consecutive passes" was true but not representative: one passing streak is not evidence of stability under varying machine load. F3 (a superseded run could still end `running` or report failure) was fixed test-first. F1 was only partly fixed: splitting the panel tests cut most of the file's cost, but the first full-editor render still exceeds 5 s under coverage load, as it does in existing full-editor test files, which carry a 15 s per-file timeout. The human approved that existing convention for this file only; afterwards 3 consecutive coverage runs and one full 2-worker chain passed (exit 0; 1367/1367; E2E 291/291). That is evidence of passing runs, not of guaranteed stability.
+- **Independent follow-up review: PASS (2026-12-10).** F1–F3 verified; nothing weakened; the approved 2-worker chain passed on the current tree (1367/1367; 98.5% lines; E2E 291/291). One Low finding, R1: SPEC §12.2 described aborting only at run start, not the F3 supersession at scheduling time. The human approved the reviewer's wording; resolved as a documentation-only SPEC edit. Lesson: a behaviour fix made after review also needs its SPEC sentence, or the spec silently lags the code.
+- **Lesson:** measure test cost under the gate's real load and compare with the existing suite *before* claiming stability. The JSON reporter made the cold-start pattern visible in one pass.
+- **Misled:** I assumed browser-default heading sizes were uniform; I deferred a scroll to the next frame without need; I first wrote overlapping guards; I left an un-awaited async `act` in a test setup; I first wrote a tautological "self-check" test for the source scan (removed and replaced by a planted-violation check); I overstated unit-gate stability from one passing streak (review F2).
+
+**Review and approval (2026-12-10):**
+- The independent `/phase-review 9` failed (F1 High, F2 Medium, F3 Low). After the approved remediation, the follow-up review passed with R1 (Low, SPEC wording; resolved) and R2–R3 (Info).
+- **Human decisions:** the 15 s per-file timeout in `InspectorPanel.test.tsx` only (F1); the R1 SPEC wording; the manual browser review passed.
+- **Still open:** unit-gate headroom under load, default-worker E2E instability, the Firefox import flake, the Image select-target axe finding (P10 candidate), and earlier deferrals (E1, P8 F4/N3, P7 F4/F5).
+- **Approval:** Phase 9 formally approved.
+
 ---
 
 ## 5. Practical learning outcomes (template per phase)

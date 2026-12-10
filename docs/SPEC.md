@@ -46,8 +46,8 @@ src/
                              StorageAdapter interface + MemoryStorageAdapter
     export/                  url.ts, baseStylesheet.ts (implemented);
                              escape.ts, serializeHtml.ts (planned, P8)
-    inspector/               (planned, P9) types, InspectorProvider, rules/, contrast.ts,
-                             RuleBasedProvider
+    inspector/               types (Issue, Rule, InspectorProvider), rules/, contrast.ts,
+                             rendering.ts, ruleBasedProvider.ts (P9)
   state/                     zustand/vanilla store + slices (may import core, zustand)
   platform/                  Browser adapters: LocalStorageAdapter, file download,
                              file reading, storage-event subscription
@@ -59,14 +59,14 @@ src/
       fields/                Property-field-kind → AntD control mapping
       dnd/                   dnd-kit wiring (sensors, collision, overlay)
       shortcuts/             Keyboard shortcut hook
-    inspector/               (planned, P9) InspectorPanel
+    inspector/               InspectorPanel (P9)
     persistence/             Autosave hook, recovery banner, import/export UI
 tests/
   e2e/                       Playwright specs, fixtures, perf and a11y harnesses
 ```
 Unit and component tests sit next to their source as `*.test.ts(x)`.
 
-**Implementation status (through P7).** Entries marked "planned" don't exist yet. Three paths were placed differently during implementation, with the same responsibilities and dependency rules: drag and drop lives in `features/dnd/` (not `features/editor/dnd/`), property-field controls live in `features/editor/properties/` (not `fields/`), and the preview controls (P7) live in `features/editor/preview/`. The perf harnesses are planned for P10.
+**Implementation status (through P9).** Entries marked "planned" don't exist yet. The inspector's runner is `state/inspectorController.ts` (P9-D3), next to `persistenceController.ts`. Three paths were placed differently during implementation, with the same responsibilities and dependency rules: drag and drop lives in `features/dnd/` (not `features/editor/dnd/`), property-field controls live in `features/editor/properties/` (not `fields/`), and the preview controls (P7) live in `features/editor/preview/`. The perf harnesses are planned for P10.
 
 ### 2.2 Dependency rules
 | Layer | May import | Must not import |
@@ -258,10 +258,13 @@ type EditorState = {
   persistence: { status: 'idle'|'dirty'|'saving'|'saved'|'error'|'disabled';
                  error: PersistenceError | null; externalChange: boolean;
                  notice: PersistenceNotice | null };   // notice: approved P4-D3
-  inspector:   { issues: Issue[]; running: boolean; forDocument: PageDocument | null };
+  inspector:   { issues: Issue[]; running: boolean; forDocument: PageDocument | null;
+                 failed: boolean };                    // failed: P9 (see below)
 };
 ```
 The current document is always `history.present`.
+
+**Inspector slice (P9-D4, approved 2026-12-10).** Actions: `setInspectorRunning(running)`; `applyInspectorResult(issues, forDocument)`, a no-op unless `forDocument === history.present` (the stale guard); and `inspectionFailed()`, which ends the run and keeps the previous issues. `failed` was added during implementation (human requirement, 2026-12-10) so that a failed run, including a failed manual Run on an unchanged document, is never shown as a current result. A successful run clears it. None of these actions touches history, coalescing, selection or any other slice.
 
 **Slice phasing (approved P3-D1):** P3 implements the `history`, `selection` and `ui` slices. The `persistence` slice is added in P4 and the `inspector` slice in P9, each with its own tests showing that its actions never create history entries. No placeholder types or slices are created early.
 
@@ -552,7 +555,8 @@ The canvas renders inside a frame of the breakpoint's **logical width**, centred
 - The canvas content area is `role="region"` with an accessible label.
 - **Shared base stylesheet (approved P7-D3):** `core/export/baseStylesheet.ts` exports `baseStylesheet(scope)`. The canvas uses it with `.aiwb-canvas`; the P8 export must call the same function (never copy its rules). Changing the rules is a SPEC change.
   - **Scope contract:** a single lowercase class selector (`/^\.[a-z][a-z0-9-]*$/`) or the `body` type selector; anything else throws (programmer error).
-  - **Rules:** `box-sizing: border-box` on the scope, its descendants and their `::before`/`::after`; `margin: 0` on `h1–h6`, `p`, `figure`; `img { max-width: 100%; height: auto }`; `overflow-wrap: break-word` on `h1–h6` and `p` only (not inherited by editor chrome).
+  - **Rules:** `box-sizing: border-box` on the scope, its descendants and their `::before`/`::after`; `margin: 0` on `h1–h6`, `p`, `figure`; `img { max-width: 100%; height: auto }`; `overflow-wrap: break-word` on `h1–h6` and `p` only (not inherited by editor chrome); one `font-size` rule per heading level from `HEADING_FONT_SIZES_EM` (h1 2em, h2 1.5em, h3 1.17em, h4 1em, h5 0.83em, h6 0.67em).
+  - **Heading sizes (P9 scope amendment, approved 2026-12-10):** the values are the current HTML standard's defaults, so Chromium and Firefox render exactly as before. They are stated explicitly because the frozen WebKit build still applies the legacy "h1 inside `<section>` is 1.5em" rule, which rendered every default h1 at 21px instead of 28px in WebKit (found by the P9 computed-style parity test). Being zero-specificity, the rules never override a user's font size or weight. The inspector reads the same table (§12.3).
   - **Zero specificity:** each complete selector is wrapped in one `:where(...)`, so inline component styles and Ant Design classes always win. Only the `::before`/`::after` suffix sits outside, because CSS does not allow pseudo-elements inside `:where()` (specificity 0,0,1, still below any class).
   - The output is deterministic and contains no `<`, `!important` or `@media`. It is rendered as the text of a `<style>` element (no `dangerouslySetInnerHTML`).
   - Verified not to change Ant Design controls inside the canvas (E2E compares their computed styles with the stylesheet enabled and disabled).
@@ -609,7 +613,7 @@ The canvas renders inside a frame of the breakpoint's **logical width**, centred
 ```
 | Node | Output |
 |---|---|
-| Heading | `<h{level}>` |
+| Heading | `<h{level}>`; its default size comes from the base stylesheet's heading rules (§10.3) |
 | Text | `<p>`; newlines become `<br>` *after* escaping |
 | Image | `<img src alt loading="lazy">`; decorative → `alt=""`. No `width` attribute: the width is in the class rule and may be a percentage (approved P8-D4). An unsafe or empty `src` → the image is omitted (the canvas shows a placeholder instead). |
 | Button | Its class rule starts with `BUTTON_BASE_CSS` (`display: inline-block; width: fit-content; height: fit-content; text-decoration: none; color: inherit`, shared with the canvas renderer, approved P8-D3; the `fit-content` sizes stop a stretching Section from stretching the Button, so it keeps its canvas size), followed by its own declarations. Valid `href` → `<a href>` styled as a button (with `target="_blank" rel="noopener noreferrer"` when `openInNewTab`). Missing or invalid `href` → `<span>` with the label; no link is emitted. |
@@ -697,9 +701,11 @@ interface Rule { id: string; category: Issue['category']; severity: Issue['sever
 `RuleBasedProvider` runs every rule synchronously and wraps the result in a Promise to fit the interface. It is the **only** provider in the MVP.
 
 ### 12.2 Execution
-- Runs 300 ms after the last change to `present`, and on demand with the "Run" button.
+- Runs 300 ms after the last change to `present`, and on demand with the "Run" button. Only a change of `present` triggers an automatic run; inspector-slice and other non-document updates never do (P9-D3″).
 - Each run receives an `AbortSignal`. Results are applied only if `forDocument === present` (stale-result guard).
+- **Runs race safely (P9-D3′):** starting a run aborts the previous one, and only the run that is still the latest may apply results, end the running state or report a failure. This holds even for two runs of the same document. A pending (debounced) run counts as running and supersedes the in-flight run: scheduling a run (on any change of `history.present`) aborts the in-flight run immediately, so it can no longer apply results, end the running state or report a failure, even if the document returns to the same reference (edit, then undo) before the pending run starts. A provider rejection or synchronous throw marks the run failed and keeps the previous issues; disposal aborts the in-flight run and ignores anything that settles later.
 - The panel groups issues by severity. Activating an issue with a `nodeId` calls `select(nodeId)` and `scrollIntoView` (FR-22).
+- **Panel (P9-D1, D7):** the right panel holds "Properties" and "Inspector (n)" tabs; `ui.inspectorOpen` is the active tab, and the landmark is named after it. Node issues are native buttons; focus stays on an activated issue, and moves to the panel's summary if the focused issue disappears in a re-run. Page-level issues are listed but cannot be activated. Messages never contain user content; node labels are rendered as text.
 
 ### 12.3 Rules (MVP)
 | Rule ID | Category | Severity | Condition |
@@ -719,7 +725,14 @@ interface Rule { id: string; category: Issue['category']; severity: Issue['sever
 
 **Effective background:** the node's background, else the parent Section's background, else the page (`#ffffff`). Colors with alpha are alpha-composited over the layer beneath. Contrast follows the WCAG 2.x relative-luminance formula in `core/inspector/contrast.ts`, and is unit-tested against known reference pairs.
 
-Rules use rendering defaults from `createDefaultProps` and the base stylesheet. For example, a heading's computed size comes from its explicit `fontSize` if set, otherwise the base stylesheet's size for that level.
+Rules use rendering defaults from `createDefaultProps`, `PAGE_DEFAULTS` and the base stylesheet (`core/inspector/rendering.ts`). A heading's computed size comes from its explicit `fontSize` if set, otherwise `HEADING_FONT_SIZES_EM` for its level × the page's 14px (h1 28, h2 21, h3 16.38, h4 14, h5 11.62, h6 9.38 px; default h5 and h6 therefore get `design/min-font-size`). Headings are bold (700) unless a weight is set; other text is 400. `rem` is 16px. These values are checked against computed styles in all three browsers (`tests/e2e/inspector-rendering.spec.ts`, P9-D2′).
+
+**Interpretations (approved P9-D5, D6):**
+- "Empty" means empty after trimming. A whitespace-only `href` is `design/button-no-link`, not `security/unsafe-url`. Title and description lengths count characters (code points) after trimming.
+- `a11y/heading-order` never flags the first heading; empty headings still count.
+- `a11y/color-contrast`, `design/min-font-size` and `design/font-family-count` apply to Heading, Text and Button. Contrast is skipped for empty text or labels. The text color is the node's own, else the page's `#000000e0` (Sections set none; a Button inherits). Ratios are compared unrounded and displayed truncated to 2 decimals.
+- An unset font family counts as `system`.
+- Issue ids are `<ruleId>:<nodeId|page>`; issues are ordered page first, then by node in document order, then by rule (table order).
 
 ### 12.4 Future LLM provider (interface only; not implemented)
 The preferred design, when approved:

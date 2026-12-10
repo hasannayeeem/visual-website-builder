@@ -7,7 +7,7 @@ import { serializeEnvelope } from '@/core/persistence/envelope';
 import { BACKUP_KEY_PREFIX, STORAGE_KEY } from '@/core/persistence/storage';
 import type { EditorStore } from '@/state/editorStore';
 import { useEditorStore } from '../editor/EditorProvider';
-import { renderEditor } from '../editor/testing/renderEditor';
+import { renderEditor, settleInspector } from '../editor/testing/renderEditor';
 import { ImportExportButtons } from './ImportExportButtons';
 import { PersistenceBanners } from './PersistenceBanners';
 
@@ -117,6 +117,7 @@ describe('recovery notices (SPEC §9.4, P4-D3)', () => {
   describe('unsupported version: discard only with consent (P4-D5, R6)', () => {
     it('cancel changes nothing', async () => {
       const { storage } = setup({ [STORAGE_KEY]: FUTURE });
+      await settleInspector();
       const before = store!.getState();
       await click('Discard stored data and start fresh');
       await click('Cancel');
@@ -248,6 +249,7 @@ describe('JSON import and export (SPEC §9.7, P5-D2, R6)', () => {
 
   it('an invalid file shows its specific error without asking for confirmation', async () => {
     setup({ [STORAGE_KEY]: VALID });
+    await settleInspector();
     const before = store!.getState();
     await choose('{not json');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -257,6 +259,7 @@ describe('JSON import and export (SPEC §9.7, P5-D2, R6)', () => {
 
   it('a valid file asks for confirmation; cancel changes nothing', async () => {
     const { storage } = setup({ [STORAGE_KEY]: VALID });
+    await settleInspector();
     const before = store!.getState();
     const log = [...storage.log];
     await choose(OTHER);

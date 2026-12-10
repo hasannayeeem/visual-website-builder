@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseStylesheet } from './baseStylesheet';
+import { HEADING_FONT_SIZES_EM, baseStylesheet } from './baseStylesheet';
 
 /** Splits "selector { declarations }" rules (the output has no nested blocks). */
 function rules(css: string): { selector: string; body: string }[] {
@@ -50,6 +50,13 @@ describe('baseStylesheet (SPEC §10.3, approved P7-D3; shared with the P8 export
         'margin: 0;',
         'max-width: 100%; height: auto;',
         'overflow-wrap: break-word;',
+        // Explicit heading sizes (P9, human decision 2026-12-10), one rule per level.
+        'font-size: 2em;',
+        'font-size: 1.5em;',
+        'font-size: 1.17em;',
+        'font-size: 1em;',
+        'font-size: 0.83em;',
+        'font-size: 0.67em;',
       ]);
       expect(parsed[0]?.selector).toBe(`:where(${scope}, ${scope} *)`);
       // Pseudo-elements cannot sit inside :where(); specificity (0,0,1) still loses to any class.
@@ -63,6 +70,20 @@ describe('baseStylesheet (SPEC §10.3, approved P7-D3; shared with the P8 export
       expect(parsed[3]?.selector).toBe(`:where(${scope} img)`);
       // Not on the scope itself: it must not be inherited by editor chrome (P7-D3 rule 4).
       expect(parsed[4]?.selector).toBe(`:where(${[...headings, `${scope} p`].join(', ')})`);
+      headings.forEach((heading, index) => {
+        expect(parsed[5 + index]?.selector).toBe(`:where(${heading})`);
+      });
+    });
+
+    it('sizes every heading level explicitly, from HEADING_FONT_SIZES_EM (P9)', () => {
+      // Without these, a legacy UA rule ("h1 inside <section> is 1.5em", still in our frozen
+      // WebKit) made an h1 render at 21px in WebKit and 28px elsewhere.
+      for (const level of [1, 2, 3, 4, 5, 6] as const) {
+        expect(css).toContain(
+          `:where(${scope} h${level}) { font-size: ${HEADING_FONT_SIZES_EM[level]}em; }`,
+        );
+      }
+      expect(HEADING_FONT_SIZES_EM).toEqual({ 1: 2, 2: 1.5, 3: 1.17, 4: 1, 5: 0.83, 6: 0.67 });
     });
 
     it('is deterministic and safe to embed in <style>', () => {

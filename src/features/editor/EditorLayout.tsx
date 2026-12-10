@@ -1,7 +1,8 @@
 'use client';
 
-import { Layout, Typography } from 'antd';
+import { ConfigProvider, Layout, Tabs, Typography, type ThemeConfig } from 'antd';
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { InspectorPanel } from '../inspector/InspectorPanel';
 import { ImportExportButtons } from '../persistence/ImportExportButtons';
 import { PersistenceBanners } from '../persistence/PersistenceBanners';
 import { Canvas } from './canvas/Canvas';
@@ -18,6 +19,22 @@ import { Toolbar } from './Toolbar';
 
 const { Header, Sider, Content, Footer } = Layout;
 
+/**
+ * Panel tabs meet WCAG AA (found by the P9 axe test): AntD's selected-tab blue #1677ff is 4.1:1
+ * on white. The same darker steps as the header buttons (P7): #0958d9 ≈ 6.2:1, hover #003eb3,
+ * active #002c8c.
+ */
+const TABS_AA: ThemeConfig = {
+  components: {
+    Tabs: {
+      itemSelectedColor: '#0958d9',
+      itemHoverColor: '#003eb3',
+      itemActiveColor: '#002c8c',
+      inkBarColor: '#0958d9',
+    },
+  },
+};
+
 const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), Math.max(max, 0));
 
 /** The fit scale for a breakpoint in the work area: the same computation the canvas applies
@@ -30,6 +47,8 @@ export function EditorLayout() {
   useEditorShortcuts();
   const store = useEditorStore();
   const preview = useEditor((s) => s.ui.mode === 'preview');
+  const inspectorOpen = useEditor((s) => s.ui.inspectorOpen);
+  const issueCount = useEditor((s) => s.inspector.issues.length);
   const workArea = useRef<HTMLElement>(null);
   const savedScroll = useRef<{ left: number; top: number } | null>(null);
   const previousPreview = useRef(preview);
@@ -135,14 +154,34 @@ export function EditorLayout() {
         >
           <Canvas onScaleChange={setScale} />
         </Content>
+        {/* Properties and the inspector share the right panel as tabs, so the header is untouched
+            (P9-D1). `ui.inspectorOpen` is the active tab; the landmark is named after it. */}
         <Sider
           theme="light"
           width={320}
           role="complementary"
-          aria-label="Properties"
+          aria-label={inspectorOpen ? 'Inspector' : 'Properties'}
           {...panel({ borderLeft: '1px solid #f0f0f0', overflow: 'auto' })}
         >
-          <PropertiesPanel />
+          <ConfigProvider theme={TABS_AA}>
+            <Tabs
+              activeKey={inspectorOpen ? 'inspector' : 'properties'}
+              onChange={(key) => {
+                if ((key === 'inspector') !== store.getState().ui.inspectorOpen) {
+                  store.getState().toggleInspector();
+                }
+              }}
+              tabBarStyle={{ paddingInline: 16, marginBottom: 0 }}
+              items={[
+                { key: 'properties', label: 'Properties', children: <PropertiesPanel /> },
+                {
+                  key: 'inspector',
+                  label: `Inspector (${issueCount})`,
+                  children: <InspectorPanel />,
+                },
+              ]}
+            />
+          </ConfigProvider>
         </Sider>
       </Layout>
       <Footer

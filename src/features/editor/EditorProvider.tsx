@@ -12,6 +12,8 @@ import {
 } from 'react';
 import { useStore } from 'zustand';
 import type { Clock, IdGenerator } from '@/core/ids';
+import { createRuleBasedProvider } from '@/core/inspector/ruleBasedProvider';
+import type { InspectorProvider } from '@/core/inspector/types';
 import { createEmptyDocument } from '@/core/model/factory';
 import { STORAGE_KEY, type StorageAdapter } from '@/core/persistence/storage';
 import { createLocalStorageAdapter } from '@/platform/localStorageAdapter';
@@ -19,6 +21,7 @@ import { systemClock } from '@/platform/clock';
 import { createRandomIdGenerator } from '@/platform/ids';
 import { subscribeToStorageKey } from '@/platform/storageEvents';
 import { createEditorStore, type EditorState, type EditorStore } from '@/state/editorStore';
+import { createInspectorController, type InspectorController } from '@/state/inspectorController';
 import {
   createPersistenceController,
   type PersistenceController,
@@ -55,6 +58,8 @@ type EditorContextValue = {
   environment: Environment;
   /** The controller of the current effect run; null before start and after dispose (R1). */
   controller: PersistenceController | null;
+  /** The inspector controller of the current effect run; null before start and after dispose. */
+  inspector: InspectorController | null;
   dialogs: Dialogs;
   focus: FocusRequest;
 };
@@ -68,6 +73,8 @@ export type EditorProviderProps = {
   ids?: IdGenerator;
   clock?: Clock;
   assertInvariants?: boolean;
+  /** The inspector's analysis provider (SPEC §12.1); the rule-based provider by default. */
+  inspectorProvider?: InspectorProvider;
 };
 
 export function EditorProvider(props: EditorProviderProps) {
@@ -84,6 +91,7 @@ function EditorProviderInner({
   ids,
   clock,
   assertInvariants,
+  inspectorProvider,
 }: EditorProviderProps) {
   // Created once per provider instance (client-only: EditorShell renders after mount).
   // StrictMode may call this twice and discard one result; creating a store has no side effects.
@@ -130,6 +138,23 @@ function EditorProviderInner({
       setController(null);
     };
   }, [environment]);
+
+  // Inspector lifecycle (SPEC §12.2, P9-D3): the same StrictMode-safe pattern as persistence.
+  const [provider] = useState<InspectorProvider>(
+    () => inspectorProvider ?? createRuleBasedProvider(),
+  );
+  const [inspector, setInspector] = useState<InspectorController | null>(null);
+  useEffect(() => {
+    const active = createInspectorController({ store: environment.store, provider });
+    active.start();
+    // Same external-resource publication as the persistence controller above (R1).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setInspector(active);
+    return () => {
+      active.dispose(); // aborts the in-flight run; nothing settles into the store afterwards
+      setInspector(null);
+    };
+  }, [environment, provider]);
 
   const { modal } = App.useApp();
   const openDialogs = useRef(0);
@@ -179,8 +204,8 @@ function EditorProviderInner({
   );
 
   const value = useMemo(
-    () => ({ environment, controller, dialogs, focus }),
-    [environment, controller, dialogs, focus],
+    () => ({ environment, controller, inspector, dialogs, focus }),
+    [environment, controller, inspector, dialogs, focus],
   );
   return <EditorContext.Provider value={value}>{children}</EditorContext.Provider>;
 }
@@ -194,6 +219,9 @@ function useEditorContext(): EditorContextValue {
 export const useEditorStore = (): EditorStore => useEditorContext().environment.store;
 
 export const useController = (): PersistenceController | null => useEditorContext().controller;
+
+export const useInspectorController = (): InspectorController | null =>
+  useEditorContext().inspector;
 
 export const useDialogs = (): Dialogs => useEditorContext().dialogs;
 
