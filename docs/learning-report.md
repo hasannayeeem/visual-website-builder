@@ -20,6 +20,7 @@ A summary of what this project set out to do, how it was built with an AI coding
 - NFR-1 (edit latency) in Chromium, by Event Timing: 56–72 ms at p95 across local, CI and deployed runs, against a 50 ms target.
 - NFR-2 (undo/redo latency) in Chromium, by Event Timing: 56–64 ms in CI, on the deployment and in the final local run, read conservatively from the 1–7 of 50 inputs that were slow enough to be recorded.
 - The deployed run's WebKit undo (55 ms) and Firefox edit Event Timing (80 ms) misses, from a single run.
+- All are accepted by the human as limitations for delivery, not passes. The thresholds and the measurement rule are unchanged.
 
 ## 2. Architecture outcomes
 

@@ -1566,6 +1566,13 @@ P11 keeps the performance re-measurement and the zero-retry, single-worker CI pe
 - **P11-D5, deployed-site verification:** `PLAYWRIGHT_BASE_URL` (validated: absolute http(s), no credentials) points the suite at a deployment and starts no local server. Unset, nothing changes.
 - **P11-D6, build warnings:** CI fails on any warning line in `next build`, except exactly Next's "No build cache found" notice. CI caches `.next/cache`, and Next telemetry is off in CI.
 - **P11-D7, limitations accepted for delivery:** Chromium NFR-1 and the CI Chromium NFR-2 (undo) finding are accepted as documented limitations, **not passes**. GPU/raster tracing stays optional future work.
+- **P11-D8, further limitations accepted (human, 2026-12-11):** four more findings are accepted as documented limitations for delivery, **not passes**:
+  - Chromium undo Event Timing on the deployment (64 ms);
+  - Chromium undo and redo Event Timing in the P11 local run (56 and 64 ms);
+  - WebKit undo on the deployment (55 ms, approximation);
+  - Firefox edit Event Timing on the deployment (80 ms).
+  The conservative p95 reading (over the reported entries) and the both-measures rule stay. Thresholds, assertions and methodology are unchanged.
+- **P11-D9, README screenshots (human request, 2026-12-11):** the screenshots predated the Inspector, so all six were re-captured from the production deployment, and `inspector.png` was added. No mockups and no application code changes.
 
 **Evidence** (2026-12-11)
 
@@ -1580,14 +1587,15 @@ P11 keeps the performance re-measurement and the zero-retry, single-worker CI pe
 | Deployment | `https://visual-website-builder-one.vercel.app`, HTTP 200, `server: Vercel`, HSTS. Vercel's commit status reads success on **`282ff4d`**, the head of `main`. The page HTML names no outside origin. Deployed bundle: 1,493.3 KiB raw JavaScript, 483.6 KiB as served (Brotli). Vercel builds the app itself, so its chunk names differ. |
 | Deployed functional E2E (`PLAYWRIGHT_BASE_URL=… playwright test --grep-invert @perf --workers=2`, local Playwright 1.57.0) | ✅ **342/342**, zero retries. Includes `no-network.spec` (6/6: no request outside the app's origin during the core journey) and every axe scan, including the 30 runs of `a11y.spec` and `a11y-smoke.spec`: 0 serious or critical. |
 | Deployed performance (`--grep @perf --workers=1 --retries=0`) | ❌ EXIT 1: 11 passed, **1 failed**: WebKit NFR-2 undo p95 **55 ms** (threshold < 50). Not re-run. |
+| README screenshots (P11-D9) | 6 PNGs re-captured from `https://visual-website-builder-one.vercel.app` (`282ff4d`) with Playwright 1.57.0 Chromium: `editor.png`, `inspector.png` (new), `mobile-row-wrap.png`, `preview-tablet.png` (byte-identical to the previous capture), `drag-and-drop.png`, `auto-fit-1280.png`. All are referenced in the README; none removed. The capture script stays in the session scratchpad, not the repository. |
 | Local `npm run verify` (2-worker functional gate; macOS 13, Playwright 1.57.0) | ✅ EXIT 0 in 581 s. 1,437/1,437 unit tests; coverage 98.57% lines, 91.65% branches, 97.42% functions, 97.23% statements; build clean; functional E2E **342/342**; performance **12/12**. Event Timing p95: Chromium edit **64 ms** (25/50 entries), undo **56 ms** (1/50), redo **64 ms** (1/50). |
 
 **NFR status after P11** (p95; approximation / Event Timing; tables per environment in [docs/PERFORMANCE.md §7](docs/PERFORMANCE.md#7-phase-11-ci-and-deployed-measurements))
 
 | NFR | Local (P10; P11 gate) | CI | Deployed | Status |
 |---|---|---|---|---|
-| NFR-1 edit latency | Chromium 40.0 / **64** ❌; P11: 40.9 / **64** ❌ | Chromium 37.4 / **56** ❌; Firefox 12 / < 16; WebKit 29 / 24 | Chromium 41.4 / **72** ❌; Firefox 23 / **80** ❌ (7/50 entries); WebKit 39 / unsupported | **Not met in Chromium in any environment (accepted limitation, P11-D7).** Firefox missed by Event Timing in the single deployed run. Met in WebKit wherever measured. |
-| NFR-2 undo/redo latency | P10 met (Chromium Event Timing 32); P11: Chromium undo **56**, redo **64** ❌ (1/50 entries each) | Chromium undo **64** ❌ (7/50 entries); others met | Chromium undo **64** ❌ (2/50 entries); WebKit undo **55** ❌ (approximation) | **Not met in Chromium by the conservative reading in CI, on the deployment and in the P11 local run (CI finding accepted, P11-D7).** Met in the P10 local run. WebKit missed in the single deployed run. |
+| NFR-1 edit latency | Chromium 40.0 / **64** ❌; P11: 40.9 / **64** ❌ | Chromium 37.4 / **56** ❌; Firefox 12 / < 16; WebKit 29 / 24 | Chromium 41.4 / **72** ❌; Firefox 23 / **80** ❌ (7/50 entries); WebKit 39 / unsupported | **Not met in Chromium in any environment (accepted limitation, P11-D7).** Firefox missed by Event Timing in the single deployed run (accepted, P11-D8). Met in WebKit wherever measured. |
+| NFR-2 undo/redo latency | P10 met (Chromium Event Timing 32); P11: Chromium undo **56**, redo **64** ❌ (1/50 entries each) | Chromium undo **64** ❌ (7/50 entries); others met | Chromium undo **64** ❌ (2/50 entries); WebKit undo **55** ❌ (approximation) | **Not met in Chromium by the conservative reading in CI, on the deployment and in the P11 local run (accepted, P11-D7 and P11-D8).** Met in the P10 local run. WebKit missed in the single deployed run (accepted, P11-D8). |
 | NFR-3 LCP < 2.5 s | Chromium 392, Firefox 529; P11: 392, 493; WebKit unsupported | ≤ 523 in all 3 browsers (WebKit 102) | Chromium 1,224, Firefox 1,614; WebKit unsupported | **Met** wherever measured. WebKit was measured only in CI. |
 | NFR-4 axe | passed | passed | passed | **Passed** (automated scope) |
 | NFR-6 cross-browser | pinned browsers | 342/342 on newer browsers, 2 retried | 342/342 | **Passed in CI** on Playwright 1.64.1 browsers, not the newest (1.65.x was blocked upstream) |
@@ -1595,9 +1603,9 @@ P11 keeps the performance re-measurement and the zero-retry, single-worker CI pe
 
 The Event Timing p95 is over the reported entries only (16 ms or more), the harness's convention, which is conservative when few inputs are slow. Thresholds and assertions are unchanged.
 
-**Open for the human:**
-1. The deployed run's new misses (WebKit undo 55 ms; Firefox edit Event Timing 80 ms) and the P11 local Chromium undo/redo Event Timing readings are not covered by P11-D7.
-2. How to read Event Timing p95 when few inputs are slow. Over all 50 inputs (unreported inputs under 16 ms), Chromium undo/redo locally (1/50) and undo on the deployment (2/50) would be **under 16 ms**. CI undo (7/50) and the deployed Firefox edits (7/50) would stay among the slow entries. The status above keeps the conservative reading; changing it would be a measurement-rule decision.
+**Resolved by the human (2026-12-11):**
+1. The deployed run's misses and the P11 local Chromium undo/redo readings are accepted as limitations (P11-D8).
+2. The p95 reading stays conservative. Over all 50 inputs (unreported inputs under 16 ms), Chromium undo/redo locally (1/50) and undo on the deployment (2/50) would be under 16 ms. This is recorded for context only; the status does not use it.
 
 **Review checkpoint:** final human sign-off.
 

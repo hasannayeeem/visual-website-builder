@@ -6,7 +6,7 @@ A browser-based visual editor for composing single-page websites, built with Nex
 
 > **Status:** all 12 phases (P0–P11) are implemented. Phase 11 (CI, deployment and the final report) is awaiting final human review. Some performance targets are not met in some browsers and environments; these are documented as limitations, not passes (see [Known limitations](#known-limitations)).
 
-![Editor with a selected heading and its properties](docs/screenshots/editor.png)
+![The editor at 1920 × 1080: the component library on the left; the canvas with a landing page in labelled Sections; a selected heading with its node toolbar; the Properties tab beside the Inspector tab on the right; undo/redo, duplicate and delete, the Desktop, Tablet and Mobile width selector, Import JSON, Export, New page and Preview in the header](docs/screenshots/editor.png)
 
 ## Contents
 - [Features](#features)
@@ -43,12 +43,18 @@ The project contains **no AI features**: "AI-assisted" describes how it was buil
 
 | | |
 |---|---|
-| ![Mobile breakpoint: a row of buttons wraps](docs/screenshots/mobile-row-wrap.png) | ![Preview mode at the Tablet width](docs/screenshots/preview-tablet.png) |
-| **Mobile (375 px):** a row Section wraps its buttons. | **Preview mode (Tablet):** content only, no editor chrome. |
-| ![Pointer drag in progress with an insertion indicator](docs/screenshots/drag-and-drop.png) | ![Desktop frame auto-fitted into a 1280 px window](docs/screenshots/auto-fit-1280.png) |
-| **Drag and drop:** reordering a card, with the insertion indicator and drag label. | **Auto-fit:** the 1280 px Desktop frame drawn at 54% in a 1280 px window. |
+| ![The Inspector tab listing one error, an image missing alt text, and one warning, a Button without a link](docs/screenshots/inspector.png) | ![Editing at the Mobile width: a row of three buttons wraps, and the selected Button's properties are shown](docs/screenshots/mobile-row-wrap.png) |
+| **Inspector:** issues grouped by severity, each with a fix hint. | **Mobile (375 px) while editing:** a row Section wraps its buttons; the selected Button's properties are on the right. |
+| ![Preview mode at the Tablet width, without editor controls](docs/screenshots/preview-tablet.png) | ![A pointer drag in progress, with the insertion indicator and drag label](docs/screenshots/drag-and-drop.png) |
+| **Preview mode (Tablet, 768 px):** content only, no editor chrome. | **Drag and drop:** reordering a card, with the insertion indicator and drag label. |
+| ![The 1280 px Desktop frame scaled to 54% to fit a 1280 px window, with page settings shown](docs/screenshots/auto-fit-1280.png) | |
+| **Auto-fit:** the 1280 px Desktop frame drawn at 54% in a 1280 px window. | |
 
-The screenshots were taken from a production build with Playwright. The landing page is fictional demo content created in the editor; the illustration is a self-made SVG.
+The screenshots were taken on 2026-12-11 from the production deployment (commit `282ff4d`) with Playwright, at the window sizes shown. Nothing was mocked up, and no application code was changed for them.
+- The landing page is fictional demo content loaded as a saved document; the illustration is a self-made SVG.
+- The main screenshot includes one real edit made in the Properties panel (heading font size 46 → 52 px), so undo is enabled.
+- For the Inspector screenshot, two issues were created in the editor: the illustration's alt text was cleared, and a Button was added to the last Section.
+- The editor has no separate layer tree; the component hierarchy is shown on the canvas, with labelled Sections and their components inside.
 
 ## Architecture
 
@@ -251,6 +257,7 @@ Each round followed the same loop: reproduce, plan, approve, test first, fix, fu
 - **Chromium edit latency is not met.** Chromium's Event Timing, which includes presentation, reads 56–72 ms at p95 for text edits (local, CI and deployed), even though their script work is about 3–5 ms. The delay is after the main thread, and its cause is not established. Latency is measured in a separate single-worker stage, because parallel test workers on the 8 GB development machine pushed it above 50 ms.
 - **Chromium undo/redo latency is not met by the conservative reading.** Event Timing reads 56–64 ms at p95 in CI, on the deployment and in the latest local run. Only 1–7 of 50 inputs were slow enough to be recorded at all, and the p95 is taken over those few ([details](docs/PERFORMANCE.md#6-limitations)). The earlier local run read 32 ms.
 - **The deployed run had two more misses** (one run, not repeated): WebKit undo 55 ms by the approximation, and Firefox edits 80 ms by Event Timing (7 of 50 inputs). Both were within target in CI.
+- **These latency misses are accepted limitations, not passes** (human decision, 2026-12-11). The 50 ms targets, the measurement method and the rule that both measures must pass are unchanged.
 - **Browser versions differ by environment.** Local runs use Playwright 1.57.0, the newest with macOS 13 browser builds; there, WebKit reports neither Event Timing nor LCP. CI uses 1.64.1, because the latest release (1.65.x) bundles a Firefox build that crashes pages during accessibility checks ([microsoft/playwright#43967](https://github.com/microsoft/playwright/issues/43967)). CI moves up once a fixed release ships (ADR-013).
 - **Some CI E2E tests needed a retry.** Two WebKit tests passed only on retry in the green CI run (`edit-properties:9`, `html-export:134`), and one in the run before it (`import-export:6`). Functional tests may retry in CI; performance tests never do.
 - **An intermittent Firefox import-test failure was traced to test timing.** It was seen in gate runs, never in 190 targeted repeats. A click could land while the confirmation dialog's opening animation moved its button; this mechanism was reproduced on demand, and the tests now wait for the animation to end. The original failure had no trace, so the match is strong but not proven.

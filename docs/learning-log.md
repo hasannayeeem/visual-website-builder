@@ -820,7 +820,7 @@ Fix (approved, test-only):
 4. **Branch protection** was applied only after the first green run, using the check names read from the API, then read back.
 5. **Deployment:** the human imported the repository into Vercel. The deployed commit was confirmed through Vercel's GitHub commit status. Every functional test passed against the production URL. The performance stage failed one test (WebKit undo 55 ms), which is recorded, not re-run.
 
-**Decisions:** P11-D1 to D7 (PLAN P11); ADR-013 and its two amendments.
+**Decisions:** P11-D1 to D9 (PLAN P11); ADR-013 and its two amendments. In P11-D8 the human accepted the four further latency findings as limitations, keeping the conservative p95 reading. In P11-D9 the README screenshots were re-captured from the deployment, because they predated the Inspector.
 
 **Lessons**
 - **A strict gate earns its keep on day one.** The warnings-as-errors check failed on its first run. The fix was to understand the warning, then make the narrowest exemption and record it.
