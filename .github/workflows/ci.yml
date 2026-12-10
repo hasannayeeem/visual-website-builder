@@ -4,7 +4,7 @@
 #   performance  the @perf tests (NFR-1 – NFR-3), alone on the runner: one worker, zero retries
 #
 # Playwright version (ADR-013): package.json and the lockfile pin 1.57.0, the newest release with
-# browsers for the macOS 13 development machine. CI installs exactly 1.65.2 on top, without saving
+# browsers for the macOS 13 development machine. CI installs exactly 1.64.1 on top, without saving
 # it, so CI tests current browser builds. A step fails the job if the manifest or lockfile changed.
 name: CI
 
@@ -23,7 +23,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PLAYWRIGHT_CI_VERSION: 1.65.2
+  # 1.64.1, not 1.65.x: Firefox 159 (build 1572) in 1.65.0–1.65.2 crashes pages during
+  # accessibility-tree reads (microsoft/playwright#43967). Move up once a fixed release ships.
+  PLAYWRIGHT_CI_VERSION: 1.64.1
   # No usage telemetry from CI builds (no unnecessary external calls).
   NEXT_TELEMETRY_DISABLED: '1'
 

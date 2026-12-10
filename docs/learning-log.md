@@ -57,7 +57,7 @@ Log (this file + PLAN) → Human review → next phase
 | ADR-010 | Preview-only breakpoints (no per-breakpoint props in MVP) | Accepted |
 | ADR-011 | Toolchain versions: latest *compatible*, pinned exactly, Node 24 LTS | Accepted (approved by human 2026-12-02) |
 | ADR-012 | Reusable, review-only `/phase-review` Claude Code skill | Accepted (approved by human 2026-12-07) |
-| ADR-013 | CI-only Playwright 1.65.2 override; lockfile stays on 1.57.0 | Accepted (approved by human 2026-12-11) |
+| ADR-013 | CI-only Playwright override (1.64.1); lockfile stays on 1.57.0 | Accepted (approved by human 2026-12-11) |
 
 ---
 
@@ -178,7 +178,7 @@ Log (this file + PLAN) → Human review → next phase
   - **Independence comes from the session, not the skill:** the Phase 7 review was run by the human in a fresh Claude Code session (an agent handoff), not by the agent that built Phase 7.
 - **Approval (human, 2026-12-07):** architecture, inline V1, explicit approval before long verification gates, deferred hook, and the severity and verdict rules. Validation results are in the post-P7 learning-log entry.
 
-### ADR-013 — CI-only Playwright 1.65.2 override; lockfile stays on 1.57.0
+### ADR-013 — CI-only Playwright override (1.64.1); lockfile stays on 1.57.0
 - **Context:** NFR-6 asks for the E2E suite on *current* browser versions, and P10-D6 moved that evidence to CI. ADR-011 pins Playwright 1.57.0 because it is the newest release with browser builds for the macOS 13 development machine. Upgrading the pin would stop local E2E, and so the local `npm run verify`, from running on that machine. The upgrade needs no code changes: 1.65.2 requires Node ≥ 20 (we use 24), and `@axe-core/playwright` accepts any `playwright-core` ≥ 1.0.
 - **Decision (Option B):**
   - `package.json` and `package-lock.json` keep `@playwright/test` 1.57.0.
@@ -192,6 +192,7 @@ Log (this file + PLAN) → Human review → next phase
   - CI and local runs use different Playwright and browser versions, so a result can differ between them. Each evidence row records its own environment.
   - The CI-installed tree isn't in the lockfile. It is reproducible only to the extent that `@playwright/test@1.65.2` pins exactly `playwright@1.65.2`.
   - When the development OS is upgraded, the pin should move to the CI version and this override should be removed.
+- **CI version changed to 1.64.1 (human-approved 2026-12-11):** CI run 48626973030 on 1.65.2 failed only in Firefox 159 (build 1572): 27 of 114 Firefox tests ended in "Page crashed" on every attempt (81 crashed attempts). Chromium passed 114/114, and WebKit 114/114 with one test passing on retry. No assertion failed before a crash. This matches an open upstream regression (microsoft/playwright#43967): Firefox 159 in Playwright 1.65.0–1.65.2 crashes during accessibility-tree reads such as `getByRole` with a name and axe scans; 1.64.1 is reported as the last good release. CI therefore uses 1.64.1, the newest release without it. No test, assertion or threshold changed. Move back up once a fixed release ships. The original 1.65.2 decision text above is kept as history.
 - **Build-warning gate (amendment, human-approved 2026-12-11):** the first CI run (48625980480) failed the "warnings as errors" build step on one line, `⚠ No build cache found`. Next prints it on CI whenever `.next/cache` is missing (`getCacheDir` in `next/dist/build/index.js`). The fix is the cache Next documents (`actions/cache` on `.next/cache`), plus an exemption for exactly that notice, because an empty or expired Actions cache would otherwise fail the gate for reasons unrelated to the code. Every other warning line still fails the job. CI builds also set `NEXT_TELEMETRY_DISABLED=1`.
 - **Approval (human, 2026-12-11):** Option B, including documenting it in AGENTS.md and here.
 
