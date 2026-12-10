@@ -192,6 +192,7 @@ Log (this file + PLAN) → Human review → next phase
   - CI and local runs use different Playwright and browser versions, so a result can differ between them. Each evidence row records its own environment.
   - The CI-installed tree isn't in the lockfile. It is reproducible only to the extent that `@playwright/test@1.65.2` pins exactly `playwright@1.65.2`.
   - When the development OS is upgraded, the pin should move to the CI version and this override should be removed.
+- **Build-warning gate (amendment, human-approved 2026-12-11):** the first CI run (48625980480) failed the "warnings as errors" build step on one line, `⚠ No build cache found`. Next prints it on CI whenever `.next/cache` is missing (`getCacheDir` in `next/dist/build/index.js`). The fix is the cache Next documents (`actions/cache` on `.next/cache`), plus an exemption for exactly that notice, because an empty or expired Actions cache would otherwise fail the gate for reasons unrelated to the code. Every other warning line still fails the job. CI builds also set `NEXT_TELEMETRY_DISABLED=1`.
 - **Approval (human, 2026-12-11):** Option B, including documenting it in AGENTS.md and here.
 
 ---
